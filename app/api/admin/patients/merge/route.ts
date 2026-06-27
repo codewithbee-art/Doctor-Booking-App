@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { supabaseAdmin } from "@/lib/supabaseAdmin";
-import { verifyAdmin } from "@/lib/adminAuth";
+import { verifyAdmin, isLinkedSpecialist } from "@/lib/adminAuth";
 
 /**
  * POST /api/admin/patients/merge
@@ -17,6 +17,14 @@ import { verifyAdmin } from "@/lib/adminAuth";
 export async function POST(request: NextRequest) {
   const auth = await verifyAdmin(request, { requiredPermission: "patients" });
   if (auth instanceof NextResponse) return auth;
+
+  // Linked specialists may not use the merge workflow.
+  if (isLinkedSpecialist(auth.profile)) {
+    return NextResponse.json(
+      { success: false, error: "Not permitted." },
+      { status: 403 }
+    );
+  }
 
   try {
     const body = await request.json();

@@ -3,7 +3,7 @@ import { supabaseAdmin } from "@/lib/supabaseAdmin";
 import { normalizePhone } from "@/lib/normalizePhone";
 import { generateBookingReference, getPaymentMethodsSnapshot } from "@/lib/paymentUtils";
 import { sendBookingEmails } from "@/lib/email/sendEmails";
-import { verifyAdmin } from "@/lib/adminAuth";
+import { verifyAdmin, isLinkedSpecialist } from "@/lib/adminAuth";
 
 const DATE_REGEX = /^\d{4}-\d{2}-\d{2}$/;
 const PHONE_REGEX = /^[0-9+\-\s()]{7,20}$/;
@@ -33,11 +33,22 @@ export async function GET(request: NextRequest) {
   if (auth instanceof NextResponse) return auth;
 
   try {
-    const { data: bookings, error: fetchError } = await supabaseAdmin
+    const linkedSpecialist = isLinkedSpecialist(auth.profile);
+
+    let bookingsQuery = supabaseAdmin
       .from("bookings")
       .select(
         "id, patient_id, patient_name, patient_phone, patient_email, problem, appointment_date_bs, appointment_date_ad, appointment_time, booking_type, specialist_id, status, cancellation_reason, cancelled_at, created_at, booking_source, consultation_mode, privacy_preference, payment_preference, payment_status, counselling_reason"
-      )
+      );
+
+    if (linkedSpecialist) {
+      // Linked specialists see only their own specialist bookings.
+      bookingsQuery = bookingsQuery
+        .eq("booking_type", "specialist")
+        .in("specialist_id", auth.profile.specialistIds);
+    }
+
+    const { data: bookings, error: fetchError } = await bookingsQuery
       .order("appointment_date_ad", { ascending: true })
       .order("appointment_time", { ascending: true });
 

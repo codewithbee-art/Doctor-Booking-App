@@ -23,7 +23,54 @@ export async function GET(request: Request) {
       return NextResponse.json({ success: false, error: "Failed to fetch staff list." }, { status: 500 });
     }
 
-    return NextResponse.json({ success: true, staff: staff ?? [] });
+    // Derive specialist linkage metadata server-side (do not trust browser).
+    const staffIds = (staff ?? []).map((s) => s.id);
+    interface LinkedVisitRow {
+      id: string;
+      staff_profile_id: string;
+      specialist_name: string;
+      specialization: string | null;
+      visit_date_ad: string | null;
+      visit_date_bs: string | null;
+      is_active: boolean;
+    }
+    let linkedVisitRows: LinkedVisitRow[] = [];
+    if (staffIds.length > 0) {
+      const { data } = await supabaseAdmin
+        .from("visiting_specialists")
+        .select("id, staff_profile_id, specialist_name, specialization, visit_date_ad, visit_date_bs, is_active")
+        .in("staff_profile_id", staffIds)
+        .order("visit_date_ad", { ascending: false });
+      if (data) linkedVisitRows = data as LinkedVisitRow[];
+    }
+
+    // Group visits by staff_profile_id
+    const visitsByStaff: Record<string, LinkedVisitRow[]> = {};
+    for (const v of linkedVisitRows) {
+      if (v.staff_profile_id) {
+        if (!visitsByStaff[v.staff_profile_id]) visitsByStaff[v.staff_profile_id] = [];
+        visitsByStaff[v.staff_profile_id].push(v);
+      }
+    }
+
+    const enrichedStaff = (staff ?? []).map((s) => {
+      const visits = s.role !== "owner" ? (visitsByStaff[s.id] ?? []) : [];
+      return {
+        ...s,
+        isLinkedSpecialist: s.role !== "owner" && visits.length > 0,
+        linkedSpecialistVisitCount: s.role !== "owner" ? visits.length : 0,
+        linkedSpecialistVisits: visits.map((v) => ({
+          id: v.id,
+          specialistName: v.specialist_name,
+          specialization: v.specialization ?? null,
+          visitDateAd: v.visit_date_ad ?? null,
+          visitDateBs: v.visit_date_bs ?? null,
+          isActive: v.is_active,
+        })),
+      };
+    });
+
+    return NextResponse.json({ success: true, staff: enrichedStaff });
   } catch {
     return NextResponse.json({ success: false, error: "An unexpected error occurred." }, { status: 500 });
   }

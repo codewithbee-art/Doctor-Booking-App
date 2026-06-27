@@ -1,8 +1,14 @@
 import { NextRequest, NextResponse } from "next/server";
 import { supabaseAdmin } from "@/lib/supabaseAdmin";
-import { verifyAdmin } from "@/lib/adminAuth";
+import { verifyAdmin, isLinkedSpecialist } from "@/lib/adminAuth";
 
 export const dynamic = "force-dynamic";
+
+const UUID_REGEX = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+function isValidUuid(value: unknown): value is string {
+  return typeof value === "string" && UUID_REGEX.test(value);
+}
 
 /**
  * GET /api/admin/specialists
@@ -13,11 +19,19 @@ export async function GET(request: NextRequest) {
   const auth = await verifyAdmin(request, { requiredPermission: "specialists" });
   if (auth instanceof NextResponse) return auth;
 
+  const linkedSpecialist = isLinkedSpecialist(auth.profile);
+
   try {
-    const { data, error } = await supabaseAdmin
+    let query = supabaseAdmin
       .from("visiting_specialists")
       .select("*")
       .order("visit_date_ad", { ascending: false });
+
+    if (linkedSpecialist) {
+      query = query.in("id", auth.profile.specialistIds);
+    }
+
+    const { data, error } = await query;
 
     if (error) {
       console.error("[admin/specialists GET]", error);
@@ -45,6 +59,14 @@ export async function POST(request: NextRequest) {
   const auth = await verifyAdmin(request, { requiredPermission: "specialists" });
   if (auth instanceof NextResponse) return auth;
 
+  // Specialist visit creation is owner-only to avoid ambiguous assignment.
+  if (auth.profile.role !== "owner") {
+    return NextResponse.json(
+      { success: false, error: "Not permitted." },
+      { status: 403 }
+    );
+  }
+
   try {
     const body = await request.json();
     const {
@@ -56,7 +78,54 @@ export async function POST(request: NextRequest) {
       available_from,
       available_to,
       consultation_fee,
+      staff_profile_id,
     } = body;
+
+    const isOwner = auth.profile.role === "owner";
+
+    if ("staff_profile_id" in body && !isOwner) {
+      return NextResponse.json(
+        { success: false, error: "Only the owner can link a staff account to a specialist visit." },
+        { status: 403 }
+      );
+    }
+
+    let resolvedStaffProfileId: string | null = null;
+    if (isOwner && "staff_profile_id" in body) {
+      if (staff_profile_id === null || staff_profile_id === "" || staff_profile_id === undefined) {
+        resolvedStaffProfileId = null;
+      } else if (isValidUuid(staff_profile_id)) {
+        const { data: targetStaff } = await supabaseAdmin
+          .from("staff_profiles")
+          .select("id, role, is_active")
+          .eq("id", staff_profile_id)
+          .single();
+        if (!targetStaff) {
+          return NextResponse.json(
+            { success: false, error: "Staff account not found." },
+            { status: 400 }
+          );
+        }
+        if (!targetStaff.is_active) {
+          return NextResponse.json(
+            { success: false, error: "Staff account is inactive." },
+            { status: 400 }
+          );
+        }
+        if (targetStaff.role === "owner") {
+          return NextResponse.json(
+            { success: false, error: "Cannot link an owner account to a specialist visit." },
+            { status: 400 }
+          );
+        }
+        resolvedStaffProfileId = staff_profile_id;
+      } else {
+        return NextResponse.json(
+          { success: false, error: "Invalid staff account ID." },
+          { status: 400 }
+        );
+      }
+    }
 
     if (!specialist_name || typeof specialist_name !== "string" || specialist_name.trim().length < 2) {
       return NextResponse.json(
@@ -101,6 +170,7 @@ export async function POST(request: NextRequest) {
       available_to,
       consultation_fee: consultation_fee != null ? Number(consultation_fee) : null,
       is_active: true,
+      staff_profile_id: resolvedStaffProfileId,
     };
 
     const textFields = ["bio", "qualifications", "experience", "work_history", "treatment_areas", "profile_image_url", "visit_location", "public_note", "preparation_note", "languages", "license_number"];
@@ -161,6 +231,8 @@ export async function PATCH(request: NextRequest) {
   const auth = await verifyAdmin(request, { requiredPermission: "specialists" });
   if (auth instanceof NextResponse) return auth;
 
+  const linkedSpecialist = isLinkedSpecialist(auth.profile);
+
   try {
     const body = await request.json();
     const { id } = body;
@@ -172,7 +244,58 @@ export async function PATCH(request: NextRequest) {
       );
     }
 
+    // Linked specialists may only edit their own specialist visits.
+    if (linkedSpecialist && !auth.profile.specialistIds.includes(id)) {
+      return NextResponse.json({ success: false, error: "Not found." }, { status: 404 });
+    }
+
+    const isOwner = auth.profile.role === "owner";
+
+    if ("staff_profile_id" in body && !isOwner) {
+      return NextResponse.json(
+        { success: false, error: "Only the owner can link or unlink a staff account from a specialist visit." },
+        { status: 403 }
+      );
+    }
+
     const updates: Record<string, unknown> = {};
+
+    if (isOwner && "staff_profile_id" in body) {
+      const { staff_profile_id } = body;
+      if (staff_profile_id === null || staff_profile_id === "" || staff_profile_id === undefined) {
+        updates.staff_profile_id = null;
+      } else if (isValidUuid(staff_profile_id)) {
+        const { data: targetStaff } = await supabaseAdmin
+          .from("staff_profiles")
+          .select("id, role, is_active")
+          .eq("id", staff_profile_id)
+          .single();
+        if (!targetStaff) {
+          return NextResponse.json(
+            { success: false, error: "Staff account not found." },
+            { status: 400 }
+          );
+        }
+        if (!targetStaff.is_active) {
+          return NextResponse.json(
+            { success: false, error: "Staff account is inactive." },
+            { status: 400 }
+          );
+        }
+        if (targetStaff.role === "owner") {
+          return NextResponse.json(
+            { success: false, error: "Cannot link an owner account to a specialist visit." },
+            { status: 400 }
+          );
+        }
+        updates.staff_profile_id = staff_profile_id;
+      } else {
+        return NextResponse.json(
+          { success: false, error: "Invalid staff account ID." },
+          { status: 400 }
+        );
+      }
+    }
 
     if ("specialist_name" in body && body.specialist_name) {
       updates.specialist_name = String(body.specialist_name).trim();
@@ -268,6 +391,14 @@ export async function PATCH(request: NextRequest) {
 export async function DELETE(request: NextRequest) {
   const auth = await verifyAdmin(request, { requiredPermission: "specialists" });
   if (auth instanceof NextResponse) return auth;
+
+  // Deletion is owner-only to avoid a linked specialist removing another visit or clinic data.
+  if (auth.profile.role !== "owner") {
+    return NextResponse.json(
+      { success: false, error: "Not permitted." },
+      { status: 403 }
+    );
+  }
 
   try {
     const body = await request.json();

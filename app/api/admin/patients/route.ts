@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { supabaseAdmin } from "@/lib/supabaseAdmin";
 import { normalizePhone } from "@/lib/normalizePhone";
-import { verifyAdmin } from "@/lib/adminAuth";
+import { verifyAdmin, isLinkedSpecialist } from "@/lib/adminAuth";
 
 /**
  * GET /api/admin/patients
@@ -25,9 +25,29 @@ export async function GET(request: NextRequest) {
   const duplicatesFor = searchParams.get("duplicates");
   const search = searchParams.get("search")?.trim() || "";
 
+  const linkedSpecialist = isLinkedSpecialist(auth.profile);
+
+  // Derive the set of patient IDs a linked specialist is allowed to see.
+  // These are patients connected to at least one owned specialist booking.
+  // Computed once and reused across all GET modes.
+  let allowedPatientIds: Set<string> | null = null;
+  if (linkedSpecialist) {
+    const { data: ownedBookings } = await supabaseAdmin
+      .from("bookings")
+      .select("patient_id")
+      .eq("booking_type", "specialist")
+      .in("specialist_id", auth.profile.specialistIds)
+      .not("patient_id", "is", null);
+    allowedPatientIds = new Set((ownedBookings ?? []).map((b) => b.patient_id as string));
+  }
+
   try {
     // ---- Duplicates mode ----
     if (duplicatesFor) {
+      // Linked specialists may not use the duplicates/merge workflow.
+      if (linkedSpecialist) {
+        return NextResponse.json({ success: false, error: "Not found." }, { status: 404 });
+      }
       const { data: source, error: srcErr } = await supabaseAdmin
         .from("patients")
         .select("id, phone, email, name, date_of_birth")
@@ -75,6 +95,11 @@ export async function GET(request: NextRequest) {
 
     // ---- Detail mode: single patient + related data ----
     if (id) {
+      // Linked specialists: reject if this patient is not in their allowed set.
+      if (linkedSpecialist && !allowedPatientIds!.has(id)) {
+        return NextResponse.json({ success: false, error: "Not found." }, { status: 404 });
+      }
+
       const { data: patient, error: patientError } = await supabaseAdmin
         .from("patients")
         .select("*")
@@ -121,20 +146,65 @@ export async function GET(request: NextRequest) {
       const { data: visits } = await supabaseAdmin
         .from("patient_visits")
         .select(
-          "id, booking_id, visit_date_ad, visit_date_bs, chief_complaint, visit_notes, prescribed_medicines, follow_up_instructions, condition_summary, doctor_id, doctor_name_snapshot, created_at, updated_at"
+          "id, booking_id, visit_date_ad, visit_date_bs, visit_time, chief_complaint, visit_notes, prescribed_medicines, follow_up_instructions, condition_summary, doctor_id, doctor_name_snapshot, created_at, updated_at"
         )
         .eq("patient_id", id)
         .order("visit_date_ad", { ascending: false });
+
+      // Linked specialists: restrict visits to those tied to their owned bookings
+      // or to their own standalone visit records.
+      let scopedVisits = visits ?? [];
+      if (linkedSpecialist) {
+        const ownedBookingIds = new Set(
+          (enrichedBookings ?? [])
+            .filter((b) => b.booking_type === "specialist" && auth.profile.specialistIds.includes(b.specialist_id as string))
+            .map((b) => b.id)
+        );
+        scopedVisits = scopedVisits.filter(
+          (v) =>
+            (v.booking_id && ownedBookingIds.has(v.booking_id)) ||
+            v.doctor_id === auth.profile.id
+        );
+      }
 
       return NextResponse.json({
         success: true,
         patient,
         bookings: enrichedBookings,
-        visits: visits ?? [],
+        visits: scopedVisits,
       });
     }
 
     // ---- List mode: all patients (optionally filtered by search) ----
+
+    // Linked specialists: restrict list to their allowed patient IDs only.
+    if (linkedSpecialist) {
+      if (allowedPatientIds!.size === 0) {
+        return NextResponse.json({ success: true, patients: [] });
+      }
+      const allowedArray = Array.from(allowedPatientIds!);
+      const { data: scopedPatients, error: scopedErr } = await supabaseAdmin
+        .from("patients")
+        .select("id, phone, email, name, created_at, updated_at")
+        .in("id", allowedArray)
+        .order("created_at", { ascending: false });
+      if (scopedErr) {
+        return NextResponse.json({ success: false, error: "Failed to fetch patients." }, { status: 500 });
+      }
+      let scopedList = scopedPatients ?? [];
+      if (search) {
+        const normalizedSearch = normalizePhone(search);
+        const isPhoneSearch = /\d/.test(search);
+        scopedList = scopedList.filter((p) => {
+          const nameMatch = p.name.toLowerCase().includes(search.toLowerCase());
+          const emailMatch = p.email && p.email.toLowerCase().includes(search.toLowerCase());
+          const phoneMatch = isPhoneSearch && normalizePhone(p.phone).includes(normalizedSearch);
+          return nameMatch || emailMatch || phoneMatch;
+        });
+      }
+      return NextResponse.json({ success: true, patients: scopedList });
+    }
+
     let query = supabaseAdmin
       .from("patients")
       .select("id, phone, email, name, created_at, updated_at")
@@ -214,6 +284,15 @@ export async function POST(request: NextRequest) {
   const auth = await verifyAdmin(request, { requiredPermission: "patients" });
   if (auth instanceof NextResponse) return auth;
 
+  // Linked specialists must not create patients via this generic endpoint.
+  // New patients for specialist walk-ins are created through /api/admin/specialist-bookings.
+  if (isLinkedSpecialist(auth.profile)) {
+    return NextResponse.json(
+      { success: false, error: "Not permitted." },
+      { status: 403 }
+    );
+  }
+
   try {
     const body = await request.json();
     const { name, phone, email, date_of_birth, notes, identity_notes, identity_status } = body;
@@ -279,6 +358,14 @@ export async function POST(request: NextRequest) {
 export async function PATCH(request: NextRequest) {
   const auth = await verifyAdmin(request, { requiredPermission: "patients" });
   if (auth instanceof NextResponse) return auth;
+
+  // Linked specialists may not edit patient profiles.
+  if (isLinkedSpecialist(auth.profile)) {
+    return NextResponse.json(
+      { success: false, error: "Not permitted." },
+      { status: 403 }
+    );
+  }
 
   try {
     const body = await request.json();

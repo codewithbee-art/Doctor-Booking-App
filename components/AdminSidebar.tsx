@@ -32,9 +32,11 @@ interface AdminSidebarProps {
   userEmail?: string | null;
   staffRole?: string | null;
   staffPermissions?: Record<string, boolean> | null;
+  specialistIds?: string[];
 }
 
-export default function AdminSidebar({ userEmail, staffRole, staffPermissions }: AdminSidebarProps) {
+export default function AdminSidebar({ userEmail, staffRole, staffPermissions, specialistIds = [] }: AdminSidebarProps) {
+  const isLinkedSpecialist = staffRole !== "owner" && specialistIds.length > 0;
   const pathname = usePathname();
   const router = useRouter();
   const [mobileOpen, setMobileOpen] = useState(false);
@@ -96,6 +98,11 @@ export default function AdminSidebar({ userEmail, staffRole, staffPermissions }:
           {NAV_ITEMS.filter((item) => {
             // Owner sees everything
             if (staffRole === "owner") return true;
+
+            // Linked specialists use Specialist Bookings for their workflow;
+            // hide the generic Bookings/Dashboard nav item.
+            if (isLinkedSpecialist && item.href === "/admin/dashboard") return false;
+
             // anyPermission: show if user has at least one
             if (item.anyPermission) {
               return item.anyPermission.some((k) => staffPermissions?.[k] === true);

@@ -147,13 +147,22 @@ export default function AdminDashboardPage() {
   const [savingCheckup, setSavingCheckup] = useState(false);
   const [checkupError, setCheckupError] = useState<string | null>(null);
   const [checkupSuccess, setCheckupSuccess] = useState<string | null>(null);
+  const [checkupBookingReason, setCheckupBookingReason] = useState<string | null>(null);
 
   /* ---- Auth + Role ---- */
   useEffect(() => {
     if (staffLoading) return;
     if (noSession) { router.replace("/admin/login"); return; }
+
+    // Linked specialists should use the Specialist Bookings page instead of the
+    // generic Bookings dashboard. This protects direct URL access.
+    if (staffProfile && staffProfile.role !== "owner" && (staffProfile.specialistIds?.length ?? 0) > 0) {
+      router.replace("/admin/specialist-bookings");
+      return;
+    }
+
     setChecking(false);
-  }, [staffLoading, noSession, router]);
+  }, [staffLoading, noSession, staffProfile, router]);
 
   /* ---- Fetch bookings ---- */
   useEffect(() => {
@@ -339,6 +348,7 @@ export default function AdminDashboardPage() {
   const openCheckup = useCallback(async (b: Booking) => {
     setCheckupBooking(b);
     setCheckupDate(todayAD());
+    setCheckupBookingReason(b.problem || null);
     setCheckupComplaint(b.problem || "");
     setCheckupNotes("");
     setCheckupMedicines("");
@@ -1080,8 +1090,12 @@ export default function AdminDashboardPage() {
                       className="w-full rounded-lg border border-border bg-white px-3 py-2 font-body text-sm text-text-primary focus:border-primary focus:outline-none focus:ring-2 focus:ring-primary disabled:opacity-50"
                     />
                   </div>
+                  <div className="rounded-lg border border-border bg-bg-light px-3 py-2.5">
+                    <p className="font-body text-xs font-semibold text-text-secondary">Reason provided at booking</p>
+                    <p className="mt-0.5 font-body text-sm text-text-primary">{checkupBookingReason || "Not recorded."}</p>
+                  </div>
                   <div>
-                    <label htmlFor="checkup-complaint" className="block font-body text-sm font-semibold text-text-secondary mb-1">Problem / Reason</label>
+                    <label htmlFor="checkup-complaint" className="block font-body text-sm font-semibold text-text-secondary mb-1">Clinical Problem / Chief Complaint</label>
                     <input
                       id="checkup-complaint"
                       type="text"
@@ -1090,6 +1104,9 @@ export default function AdminDashboardPage() {
                       disabled={savingCheckup}
                       className="w-full rounded-lg border border-border bg-white px-3 py-2 font-body text-sm text-text-primary focus:border-primary focus:outline-none focus:ring-2 focus:ring-primary disabled:opacity-50"
                     />
+                    {!checkupBooking.has_visit && (
+                      <p className="mt-0.5 font-body text-xs text-text-secondary">Prefilled from the booking reason. Edit if the clinical assessment differs.</p>
+                    )}
                   </div>
                   <div>
                     <label htmlFor="checkup-notes" className="block font-body text-sm font-semibold text-text-secondary mb-1">Doctor Notes</label>

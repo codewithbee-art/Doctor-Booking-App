@@ -14,6 +14,7 @@ export interface StaffProfileData {
   phone: string | null;
   is_active: boolean;
   permissions: Record<string, boolean>;
+  specialistIds: string[];
 }
 
 interface UseStaffProfileResult {

@@ -1,9 +1,46 @@
 import { NextRequest, NextResponse } from "next/server";
 import { supabaseAdmin } from "@/lib/supabaseAdmin";
-import { verifyAdmin } from "@/lib/adminAuth";
+import { verifyAdmin, isLinkedSpecialist, specialistOwnsBooking } from "@/lib/adminAuth";
 
 const ALLOWED_STATUSES = ["pending", "confirmed", "cancelled", "completed"];
 const DATE_REGEX = /^\d{4}-\d{2}-\d{2}$/;
+
+/* ------------------------------------------------------------------ */
+/*  GET /api/bookings/[id]  — Full booking detail for admin modal      */
+/* ------------------------------------------------------------------ */
+
+export async function GET(
+  request: NextRequest,
+  { params }: { params: { id: string } }
+) {
+  const auth = await verifyAdmin(request, { requiredPermission: "bookings" });
+  if (auth instanceof NextResponse) return auth;
+
+  const { id } = params;
+  if (!id || typeof id !== "string") {
+    return NextResponse.json({ success: false, error: "Booking ID is required." }, { status: 400 });
+  }
+
+  try {
+    const { data: booking, error } = await supabaseAdmin
+      .from("bookings")
+      .select("id, patient_id, patient_name, patient_phone, patient_email, problem, appointment_date_bs, appointment_date_ad, appointment_time, booking_type, specialist_id, status, cancellation_reason, cancelled_at, created_at, booking_source")
+      .eq("id", id)
+      .single();
+
+    if (error || !booking) {
+      return NextResponse.json({ success: false, error: "Booking not found." }, { status: 404 });
+    }
+
+    if (isLinkedSpecialist(auth.profile) && !specialistOwnsBooking(auth.profile, booking)) {
+      return NextResponse.json({ success: false, error: "Not found." }, { status: 404 });
+    }
+
+    return NextResponse.json({ success: true, booking });
+  } catch {
+    return NextResponse.json({ success: false, error: "An unexpected error occurred." }, { status: 500 });
+  }
+}
 
 export async function PATCH(
   request: NextRequest,
@@ -54,6 +91,11 @@ export async function PATCH(
         { success: false, error: "Booking not found." },
         { status: 404 }
       );
+    }
+
+    // Linked specialists may only modify their own specialist bookings.
+    if (isLinkedSpecialist(auth.profile) && !specialistOwnsBooking(auth.profile, existing)) {
+      return NextResponse.json({ success: false, error: "Not found." }, { status: 404 });
     }
 
     const prevStatus = existing.status;
@@ -247,6 +289,11 @@ export async function PUT(
         { success: false, error: "Booking not found." },
         { status: 404 }
       );
+    }
+
+    // Linked specialists may only reschedule their own specialist bookings.
+    if (isLinkedSpecialist(auth.profile) && !specialistOwnsBooking(auth.profile, existing)) {
+      return NextResponse.json({ success: false, error: "Not found." }, { status: 404 });
     }
 
     if (!["pending", "confirmed", "cancelled"].includes(existing.status)) {

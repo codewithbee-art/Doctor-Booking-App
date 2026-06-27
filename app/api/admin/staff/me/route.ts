@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { supabaseAdmin } from "@/lib/supabaseAdmin";
+import type { StaffProfileWithSpecialistIds } from "@/types/database";
 
 /**
  * GET /api/admin/staff/me
@@ -50,7 +51,27 @@ export async function GET(request: Request) {
       );
     }
 
-    return NextResponse.json({ success: true, profile: profile ?? null });
+    let specialistIds: string[] = [];
+    if (profile) {
+      try {
+        const { data: linkedVisits, error: visitsError } = await supabaseAdmin
+          .from("visiting_specialists")
+          .select("id")
+          .eq("staff_profile_id", profile.id);
+
+        if (!visitsError) {
+          specialistIds = (linkedVisits ?? []).map((v) => v.id);
+        }
+      } catch (err) {
+        console.error("[staff/me] failed to derive specialistIds:", err);
+      }
+    }
+
+    const responseProfile: StaffProfileWithSpecialistIds | null = profile
+      ? { ...(profile as StaffProfileWithSpecialistIds), specialistIds }
+      : null;
+
+    return NextResponse.json({ success: true, profile: responseProfile });
   } catch {
     return NextResponse.json(
       { success: false, error: "An unexpected error occurred." },

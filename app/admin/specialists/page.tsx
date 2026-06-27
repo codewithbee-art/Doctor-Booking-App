@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState, useCallback } from "react";
+import { useEffect, useState, useCallback, useRef } from "react";
 import { useRouter } from "next/navigation";
 import { useStaffProfile } from "@/lib/useStaffProfile";
 import AdminAccessDenied from "@/components/AdminAccessDenied";
@@ -40,8 +40,20 @@ interface Specialist {
   display_order: number;
   slot_duration_minutes: number;
   max_patients: number | null;
+  staff_profile_id: string | null;
   created_at: string;
   updated_at: string;
+}
+
+interface StaffOption {
+  id: string;
+  full_name: string;
+  email: string;
+  role: string;
+  is_active: boolean;
+  isLinkedSpecialist: boolean;
+  linkedSpecialistVisitCount: number;
+  permissions: Record<string, boolean>;
 }
 
 const INPUT_CLS = "w-full rounded-lg border border-border px-3 py-2 font-body text-sm focus:outline-none focus:ring-2 focus:ring-primary";
@@ -103,6 +115,11 @@ export default function AdminSpecialistsPage() {
   const [formDisplayOrder, setFormDisplayOrder] = useState("0");
   const [formSlotDuration, setFormSlotDuration] = useState("30");
   const [formMaxPatients, setFormMaxPatients] = useState("");
+  const [formStaffProfileId, setFormStaffProfileId] = useState("");
+
+  // Staff account linking options (owner-only)
+  const [staffOptions, setStaffOptions] = useState<StaffOption[]>([]);
+  const [staffOptionsLoading, setStaffOptionsLoading] = useState(false);
 
   // Profile form state
   const [showProfile, setShowProfile] = useState(false);
@@ -123,6 +140,21 @@ export default function AdminSpecialistsPage() {
   const [formError, setFormError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
   const [actionError, setActionError] = useState<string | null>(null);
+
+  // First-link permission defaults confirmation
+  const [pendingFormPayload, setPendingFormPayload] = useState<Record<string, unknown> | null>(null);
+  const [pendingFirstLinkStaff, setPendingFirstLinkStaff] = useState<StaffOption | null>(null);
+  const [linkDefaultsError, setLinkDefaultsError] = useState<string | null>(null);
+  const applyDefaultsConfirmedRef = useRef<boolean | null>(null);
+
+  // Unlink confirmation state
+  const [unlinkStaffOption, setUnlinkStaffOption] = useState<StaffOption | null>(null);
+  const [unlinkIsFinalLink, setUnlinkIsFinalLink] = useState(false);
+  const [pendingUnlinkPayload, setPendingUnlinkPayload] = useState<Record<string, unknown> | null>(null);
+  const unlinkConfirmedRef = useRef<boolean | null>(null);
+
+  // Track staff_profile_id when the edit form was opened
+  const originalStaffProfileIdRef = useRef<string | null>(null);
 
   /* ---- Auth ---- */
   useEffect(() => {
@@ -152,6 +184,32 @@ export default function AdminSpecialistsPage() {
     if (!checking) loadSpecialists();
   }, [checking, loadSpecialists]);
 
+  /* ---- Load staff account options (owner only) ---- */
+  useEffect(() => {
+    if (staffProfile?.role !== "owner") return;
+
+    async function loadStaffOptions() {
+      setStaffOptionsLoading(true);
+      try {
+        const res = await adminFetch("/api/admin/staff");
+        const json = await res.json();
+        if (res.ok && Array.isArray(json.staff)) {
+          setStaffOptions(
+            json.staff.filter(
+              (s: StaffOption) => s.is_active && s.role !== "owner"
+            )
+          );
+        }
+      } catch {
+        // ignore; dropdown will be empty
+      } finally {
+        setStaffOptionsLoading(false);
+      }
+    }
+
+    loadStaffOptions();
+  }, [staffProfile?.role]);
+
   /* ---- Role check ---- */
   if (staffLoading || checking) {
     return (
@@ -168,7 +226,11 @@ export default function AdminSpecialistsPage() {
     return <AdminAccessDenied message="You do not have permission to access specialists management." />;
   }
 
-  const canManage = ["owner", "doctor", "receptionist"].includes(staffProfile.role);
+  const isOwner = staffProfile.role === "owner";
+  const isLinkedSpecialist = staffProfile.role !== "owner" && (staffProfile.specialistIds?.length ?? 0) > 0;
+  // Linked specialists can view their own visits but cannot create, edit, or delete.
+  const canManage = isOwner || (!isLinkedSpecialist && ["doctor", "receptionist"].includes(staffProfile.role));
+  // Unlinked doctor/receptionist retain previous manage access; linked specialists are view-only.
 
   /* ---- Form helpers ---- */
   function resetForm() {
@@ -178,7 +240,7 @@ export default function AdminSpecialistsPage() {
     setFormDateAD(""); setFormFrom("09:00"); setFormTo("17:00");
     setFormFee(""); setFormFree(false);
     setFormLocation(""); setFormConsultMode(""); setFormDisplayOrder("0");
-    setFormSlotDuration("30"); setFormMaxPatients("");
+    setFormSlotDuration("30"); setFormMaxPatients(""); setFormStaffProfileId("");
     setShowProfile(false);
     setUploadMsg(null);
     setFormImageUrl(""); setFormBio(""); setFormQualifications("");
@@ -186,6 +248,15 @@ export default function AdminSpecialistsPage() {
     setFormLanguages(""); setFormGender(""); setFormLicenseNumber("");
     setFormPublicNote(""); setFormPrepNote("");
     setFormError(null);
+    setPendingFormPayload(null);
+    setPendingFirstLinkStaff(null);
+    applyDefaultsConfirmedRef.current = null;
+    setLinkDefaultsError(null);
+    setUnlinkStaffOption(null);
+    setUnlinkIsFinalLink(false);
+    setPendingUnlinkPayload(null);
+    unlinkConfirmedRef.current = null;
+    originalStaffProfileIdRef.current = null;
   }
 
   function openAdd() {
@@ -194,6 +265,11 @@ export default function AdminSpecialistsPage() {
   }
 
   function openEdit(s: Specialist) {
+    // Linked specialists may only edit their own visits; the API also enforces this.
+    if (isLinkedSpecialist && !staffProfile?.specialistIds?.includes(s.id)) {
+      setActionError("You can only edit your own specialist visits.");
+      return;
+    }
     setEditingId(s.id);
     setFormName(s.specialist_name);
     setFormSpecialization(s.specialization);
@@ -219,6 +295,8 @@ export default function AdminSpecialistsPage() {
     setFormLicenseNumber(s.license_number || "");
     setFormPublicNote(s.public_note || "");
     setFormPrepNote(s.preparation_note || "");
+    setFormStaffProfileId(s.staff_profile_id || "");
+    originalStaffProfileIdRef.current = s.staff_profile_id || "";
     const hasProfile = !!(s.bio || s.qualifications || s.experience || s.work_history || s.treatment_areas || s.profile_image_url || s.languages || s.gender || s.license_number || s.public_note || s.preparation_note);
     setShowProfile(hasProfile);
     setFormError(null);
@@ -265,7 +343,71 @@ export default function AdminSpecialistsPage() {
       preparation_note: formPrepNote.trim() || null,
     };
 
+    if (isOwner) {
+      payload.staff_profile_id = formStaffProfileId || null;
+    }
+
+    // First-link detection: if owner selected an account that is not currently
+    // linked to any specialist visit, ask for confirmation before applying the
+    // specialist workflow default permissions.
+    const selectedStaff = staffOptions.find((s) => s.id === formStaffProfileId);
+    const isFirstLink = isOwner &&
+      !!formStaffProfileId &&
+      selectedStaff &&
+      !selectedStaff.isLinkedSpecialist &&
+      selectedStaff.linkedSpecialistVisitCount === 0;
+
+    if (isFirstLink && applyDefaultsConfirmedRef.current === null) {
+      setPendingFormPayload(payload);
+      setPendingFirstLinkStaff(selectedStaff);
+      setLinkDefaultsError(null);
+      setSaving(false);
+      return;
+    }
+
+    // Unlink detection: editing a visit that previously had a staff account, and the
+    // owner has now cleared (or changed) the linked staff account dropdown.
+    const wasLinked = !!(editingId && originalStaffProfileIdRef.current);
+    const isUnlinking = wasLinked && originalStaffProfileIdRef.current !== formStaffProfileId;
+    if (isOwner && isUnlinking && unlinkConfirmedRef.current === null) {
+      const previousStaff = staffOptions.find((s) => s.id === originalStaffProfileIdRef.current);
+      // A "final link" means this visit is the only remaining link for that staff account.
+      const isFinal = previousStaff
+        ? previousStaff.linkedSpecialistVisitCount <= 1
+        : false;
+      setUnlinkStaffOption(previousStaff ?? null);
+      setUnlinkIsFinalLink(isFinal);
+      setPendingUnlinkPayload(payload);
+      setSaving(false);
+      return;
+    }
+
     try {
+      // If owner confirmed, apply defaults (merge, do not overwrite custom permissions).
+      if (isFirstLink && applyDefaultsConfirmedRef.current === true && pendingFirstLinkStaff) {
+        const updatedPermissions = {
+          ...pendingFirstLinkStaff.permissions,
+          specialist_bookings: true,
+          bookings: true,
+          patients: true,
+        };
+        const permRes = await adminFetch("/api/admin/staff", {
+          method: "PATCH",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ staff_id: pendingFirstLinkStaff.id, permissions: updatedPermissions }),
+        });
+        if (!permRes.ok) {
+          const permJson = await permRes.json();
+          throw new Error(permJson.error || "Failed to apply permission defaults.");
+        }
+        // Refresh staff options so future edits see the updated linkage.
+        const staffRes = await adminFetch("/api/admin/staff");
+        const staffJson = await staffRes.json();
+        if (staffRes.ok && Array.isArray(staffJson.staff)) {
+          setStaffOptions(staffJson.staff.filter((s: StaffOption) => s.is_active && s.role !== "owner"));
+        }
+      }
+
       const res = await adminFetch("/api/admin/specialists", {
         method: editingId ? "PATCH" : "POST",
         headers: { "Content-Type": "application/json" },
@@ -279,10 +421,22 @@ export default function AdminSpecialistsPage() {
       setFormError(err instanceof Error ? err.message : "Unexpected error");
     } finally {
       setSaving(false);
+      setPendingFormPayload(null);
+      setPendingFirstLinkStaff(null);
+      applyDefaultsConfirmedRef.current = null;
+      setUnlinkStaffOption(null);
+      setUnlinkIsFinalLink(false);
+      setPendingUnlinkPayload(null);
+      unlinkConfirmedRef.current = null;
     }
   }
 
   async function toggleActive(s: Specialist) {
+    // Linked specialists cannot toggle active status.
+    if (isLinkedSpecialist) {
+      setActionError("You do not have permission to change active status.");
+      return;
+    }
     setActionError(null);
     try {
       const res = await adminFetch("/api/admin/specialists", {
@@ -299,6 +453,11 @@ export default function AdminSpecialistsPage() {
   }
 
   async function handleDelete(s: Specialist) {
+    // Deletion is owner-only in the API; guard here too.
+    if (!isOwner) {
+      setActionError("Only the owner can delete specialist visits.");
+      return;
+    }
     if (!confirm(`Delete specialist visit for "${s.specialist_name}" on ${formatDate(s.visit_date_ad)}?`)) return;
     setActionError(null);
     try {
@@ -400,6 +559,30 @@ export default function AdminSpecialistsPage() {
                   <input id="sp-max-pat" type="number" min="1" value={formMaxPatients} onChange={(e) => setFormMaxPatients(e.target.value)} className={INPUT_CLS} placeholder="Unlimited if empty" />
                   <p className="mt-0.5 font-body text-xs text-text-secondary">Leave empty for no limit</p>
                 </div>
+                {isOwner && (
+                  <div className="sm:col-span-2">
+                    <label htmlFor="sp-staff" className={LABEL_CLS}>Linked Staff Account</label>
+                    <select
+                      id="sp-staff"
+                      value={formStaffProfileId}
+                      onChange={(e) => setFormStaffProfileId(e.target.value)}
+                      disabled={staffOptionsLoading}
+                      className={INPUT_CLS}
+                    >
+                      <option value="">— None —</option>
+                      {staffOptions.map((s) => (
+                        <option key={s.id} value={s.id}>
+                          {s.full_name} ({s.email}) — {s.role}
+                        </option>
+                      ))}
+                    </select>
+                    <p className="mt-0.5 font-body text-xs text-text-secondary">
+                      {staffOptionsLoading
+                        ? "Loading staff accounts..."
+                        : "Only the owner can link a staff account. The same account can be linked to multiple visits."}
+                    </p>
+                  </div>
+                )}
               </div>
 
               {/* Profile details toggle */}
@@ -570,6 +753,161 @@ export default function AdminSpecialistsPage() {
           </div>
         )}
       </div>
+
+      {/* ===== First-link permission defaults confirmation ===== */}
+      {pendingFirstLinkStaff && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4"
+          role="dialog"
+          aria-modal="true"
+          aria-label="Apply specialist workflow defaults"
+        >
+          <div className="w-full max-w-md rounded-2xl border border-border bg-white p-6 shadow-xl">
+            <h3 className="font-heading text-lg font-bold text-text-primary mb-2">Apply Specialist Workflow Defaults?</h3>
+            <p className="font-body text-sm text-text-secondary mb-4">
+              <strong>{pendingFirstLinkStaff.full_name}</strong> is being linked to a specialist visit for the first time.
+            </p>
+            <p className="font-body text-sm text-text-secondary mb-4">
+              This action will enable the following permissions while preserving any existing custom permissions:
+            </p>
+            <ul className="mb-4 space-y-1 font-body text-sm text-text-primary">
+              <li className="flex items-center gap-2">
+                <svg className="h-4 w-4 text-green-600" fill="none" stroke="currentColor" strokeWidth={2} viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" d="M5 13l4 4L19 7" /></svg>
+                Specialist Bookings
+              </li>
+              <li className="flex items-center gap-2">
+                <svg className="h-4 w-4 text-green-600" fill="none" stroke="currentColor" strokeWidth={2} viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" d="M5 13l4 4L19 7" /></svg>
+                Bookings
+              </li>
+              <li className="flex items-center gap-2">
+                <svg className="h-4 w-4 text-green-600" fill="none" stroke="currentColor" strokeWidth={2} viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" d="M5 13l4 4L19 7" /></svg>
+                Patients
+              </li>
+            </ul>
+            <p className="font-body text-xs text-text-secondary mb-4">
+              Patient Visits and other permissions will not be changed. You can adjust permissions later from Staff Management.
+            </p>
+            {linkDefaultsError && (
+              <div className="mb-4 rounded-lg border border-red-200 bg-red-50 p-3 font-body text-sm text-red-700">{linkDefaultsError}</div>
+            )}
+            <div className="flex items-center justify-end gap-3">
+              <button
+                onClick={() => {
+                  setPendingFirstLinkStaff(null);
+                  setPendingFormPayload(null);
+                  applyDefaultsConfirmedRef.current = null;
+                  setLinkDefaultsError(null);
+                }}
+                disabled={saving}
+                className="rounded-lg border border-border bg-white px-4 py-2 font-body text-sm font-semibold text-text-primary hover:bg-bg-light transition-colors disabled:opacity-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+              >
+                Cancel
+              </button>
+              <button
+                onClick={() => {
+                  applyDefaultsConfirmedRef.current = false;
+                  setLinkDefaultsError(null);
+                  if (pendingFormPayload) {
+                    setSaving(true);
+                    const fakeEvent = { preventDefault: () => {} } as React.FormEvent;
+                    handleSubmit(fakeEvent);
+                  }
+                }}
+                disabled={saving}
+                className="rounded-lg border border-border bg-white px-4 py-2 font-body text-sm font-semibold text-text-primary hover:bg-bg-light transition-colors disabled:opacity-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+              >
+                Skip Defaults
+              </button>
+              <button
+                onClick={() => {
+                  applyDefaultsConfirmedRef.current = true;
+                  setLinkDefaultsError(null);
+                  if (pendingFormPayload) {
+                    setSaving(true);
+                    const fakeEvent = { preventDefault: () => {} } as React.FormEvent;
+                    handleSubmit(fakeEvent);
+                  }
+                }}
+                disabled={saving}
+                className="inline-flex items-center gap-2 rounded-lg bg-primary px-4 py-2 font-body text-sm font-semibold text-white hover:bg-primary/90 transition-colors disabled:opacity-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+              >
+                Apply Defaults
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* ===== Unlink Confirmation Modal ===== */}
+      {pendingUnlinkPayload && unlinkConfirmedRef.current === null && (
+        <div className="fixed inset-0 z-[60] flex items-center justify-center bg-black/50 p-4" role="dialog" aria-modal="true" aria-label="Confirm unlink">
+          <div className="w-full max-w-md rounded-2xl border border-border bg-white p-6 shadow-xl">
+            <div className="mb-4 flex items-start gap-3">
+              <span className={`flex-shrink-0 rounded-full p-2 ${unlinkIsFinalLink ? "bg-red-100" : "bg-amber-100"}`}>
+                <svg className={`h-5 w-5 ${unlinkIsFinalLink ? "text-red-600" : "text-amber-600"}`} fill="none" stroke="currentColor" strokeWidth={2} viewBox="0 0 24 24">
+                  <path strokeLinecap="round" strokeLinejoin="round" d="M12 9v3.75m-9.303 3.376c-.866 1.5.217 3.374 1.948 3.374h14.71c1.73 0 2.813-1.874 1.948-3.374L13.949 3.378c-.866-1.5-3.032-1.5-3.898 0L2.697 16.126zM12 15.75h.007v.008H12v-.008z" />
+                </svg>
+              </span>
+              <div>
+                <p className="font-heading text-base font-bold text-text-primary mb-1">
+                  {unlinkIsFinalLink ? "Remove Final Specialist Link?" : "Remove Specialist Visit Link?"}
+                </p>
+                {unlinkStaffOption && (
+                  <p className="font-body text-sm text-text-secondary mb-2">
+                    Staff account: <strong>{unlinkStaffOption.full_name}</strong>
+                  </p>
+                )}
+                {unlinkIsFinalLink ? (
+                  <p className="font-body text-sm text-text-primary">
+                    This is the <strong>final specialist visit linked to this account</strong>. After unlinking, its saved permissions will remain unchanged and the account will return to normal clinic-wide behaviour. Review the account&apos;s permissions or deactivate it if continued access is not required.
+                  </p>
+                ) : (
+                  <p className="font-body text-sm text-text-primary">
+                    Only this visit link will be removed. The staff account will remain linked to its other specialist visits.
+                  </p>
+                )}
+                <p className="mt-2 font-body text-xs text-text-secondary">
+                  Past bookings, patient visit records, and doctor name snapshots will not be affected.
+                </p>
+              </div>
+            </div>
+            <div className="flex items-center justify-end gap-3">
+              <button
+                onClick={() => {
+                  setPendingUnlinkPayload(null);
+                  unlinkConfirmedRef.current = null;
+                }}
+                disabled={saving}
+                className="rounded-lg border border-border bg-white px-4 py-2 font-body text-sm font-semibold text-text-primary hover:bg-bg-light transition-colors disabled:opacity-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+              >
+                Cancel
+              </button>
+              <button
+                onClick={() => {
+                  unlinkConfirmedRef.current = true;
+                  setSaving(true);
+                  const fakeEvent = { preventDefault: () => {} } as React.FormEvent;
+                  handleSubmit(fakeEvent);
+                }}
+                disabled={saving}
+                className={`inline-flex items-center gap-2 rounded-lg px-4 py-2 font-body text-sm font-semibold text-white transition-colors disabled:opacity-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary ${unlinkIsFinalLink ? "bg-red-600 hover:bg-red-700" : "bg-amber-500 hover:bg-amber-600"}`}
+              >
+                {saving ? (
+                  <>
+                    <svg className="h-4 w-4 animate-spin" fill="none" viewBox="0 0 24 24">
+                      <circle className="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="4" />
+                      <path className="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8v8H4z" />
+                    </svg>
+                    Saving…
+                  </>
+                ) : (
+                  "Confirm Unlink"
+                )}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </>
   );
 }

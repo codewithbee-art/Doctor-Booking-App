@@ -1,7 +1,8 @@
 import { NextRequest, NextResponse } from "next/server";
 import { supabaseAdmin } from "@/lib/supabaseAdmin";
 import { normalizePhone } from "@/lib/normalizePhone";
-import { verifyAdmin } from "@/lib/adminAuth";
+import { verifyAdmin, isLinkedSpecialist } from "@/lib/adminAuth";
+import { adToBS, BS_MONTHS } from "@/lib/dateConvert";
 
 const PHONE_REGEX = /^[0-9+\-\s()]{7,20}$/;
 const EMAIL_REGEX = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
@@ -33,10 +34,20 @@ export async function GET(request: NextRequest) {
     const now = new Date();
     const todayStr = [now.getFullYear(), String(now.getMonth() + 1).padStart(2, "0"), String(now.getDate()).padStart(2, "0")].join("-");
 
+    // For linked specialists, clamp to their own specialist IDs server-side.
+    // Owner and unlinked staff see all specialists.
+    const linkedSpecialist = isLinkedSpecialist(auth.profile);
+
     // Fetch all specialists (including inactive — old bookings should remain visible)
-    const { data: specialists, error: spError } = await supabaseAdmin
+    let specialistsQuery = supabaseAdmin
       .from("visiting_specialists")
-      .select("id, specialist_name, specialization, treatment_type, visit_date_ad, visit_date_bs, available_from, available_to, visit_location, consultation_fee, consultation_mode, is_active, slot_duration_minutes, max_patients")
+      .select("id, specialist_name, specialization, treatment_type, visit_date_ad, visit_date_bs, available_from, available_to, visit_location, consultation_fee, consultation_mode, is_active, slot_duration_minutes, max_patients");
+
+    if (linkedSpecialist) {
+      specialistsQuery = specialistsQuery.in("id", auth.profile.specialistIds);
+    }
+
+    const { data: specialists, error: spError } = await specialistsQuery
       .order("visit_date_ad", { ascending: false });
 
     if (spError) {
@@ -71,10 +82,13 @@ export async function GET(request: NextRequest) {
       return NextResponse.json({ success: true, groups: [] });
     }
 
-    // Fetch all specialist bookings
+    // Fetch all specialist bookings — list-required fields only.
+    // Sensitive/clinical fields (patient_email, problem, cancellation_reason,
+    // cancelled_at) are omitted here; they are loaded per-booking via the
+    // individual booking or checkup endpoints when a record is opened.
     let bookingsQuery = supabaseAdmin
       .from("bookings")
-      .select("id, patient_id, patient_name, patient_phone, patient_email, problem, appointment_date_bs, appointment_date_ad, appointment_time, booking_type, specialist_id, status, cancellation_reason, cancelled_at, created_at, booking_source")
+      .select("id, patient_id, patient_name, patient_phone, appointment_date_bs, appointment_date_ad, appointment_time, booking_type, specialist_id, status, booking_source")
       .eq("booking_type", "specialist")
       .in("specialist_id", specialistIds)
       .order("appointment_time", { ascending: true });
@@ -117,46 +131,46 @@ export async function GET(request: NextRequest) {
       }
     }
 
-    // Group bookings by specialist
-    const groups = filteredSpecialists
-      .map((specialist) => {
-        const specialistBookings = filteredBookings.filter(
-          (b) => b.specialist_id === specialist.id
-        );
+    // Group bookings by specialist.
+    // Do NOT filter out specialists with zero bookings: newly created visits
+    // must be selectable for walk-ins before any booking exists.
+    const groups = filteredSpecialists.map((specialist) => {
+      const specialistBookings = filteredBookings.filter(
+        (b) => b.specialist_id === specialist.id
+      );
 
-        const counts = {
-          total: specialistBookings.length,
-          pending: specialistBookings.filter((b) => b.status === "pending").length,
-          confirmed: specialistBookings.filter((b) => b.status === "confirmed").length,
-          completed: specialistBookings.filter((b) => b.status === "completed").length,
-          cancelled: specialistBookings.filter((b) => b.status === "cancelled").length,
-        };
+      const counts = {
+        total: specialistBookings.length,
+        pending: specialistBookings.filter((b) => b.status === "pending").length,
+        confirmed: specialistBookings.filter((b) => b.status === "confirmed").length,
+        completed: specialistBookings.filter((b) => b.status === "completed").length,
+        cancelled: specialistBookings.filter((b) => b.status === "cancelled").length,
+      };
 
-        return {
-          specialist: {
-            id: specialist.id,
-            name: specialist.specialist_name,
-            specialization: specialist.specialization,
-            treatment_type: specialist.treatment_type,
-            visit_date_ad: specialist.visit_date_ad,
-            visit_date_bs: specialist.visit_date_bs,
-            available_from: specialist.available_from,
-            available_to: specialist.available_to,
-            visit_location: specialist.visit_location,
-            consultation_fee: specialist.consultation_fee,
-            consultation_mode: specialist.consultation_mode,
-            is_active: specialist.is_active,
-            slot_duration_minutes: specialist.slot_duration_minutes,
-            max_patients: specialist.max_patients,
-          },
-          bookings: specialistBookings.map((b) => ({
-            ...b,
-            has_visit: !!visitMap[b.id],
-          })),
-          counts,
-        };
-      })
-      .filter((g) => g.bookings.length > 0);
+      return {
+        specialist: {
+          id: specialist.id,
+          name: specialist.specialist_name,
+          specialization: specialist.specialization,
+          treatment_type: specialist.treatment_type,
+          visit_date_ad: specialist.visit_date_ad,
+          visit_date_bs: specialist.visit_date_bs,
+          available_from: specialist.available_from,
+          available_to: specialist.available_to,
+          visit_location: specialist.visit_location,
+          consultation_fee: specialist.consultation_fee,
+          consultation_mode: specialist.consultation_mode,
+          is_active: specialist.is_active,
+          slot_duration_minutes: specialist.slot_duration_minutes,
+          max_patients: specialist.max_patients,
+        },
+        bookings: specialistBookings.map((b) => ({
+          ...b,
+          has_visit: !!visitMap[b.id],
+        })),
+        counts,
+      };
+    });
 
     return NextResponse.json({ success: true, groups });
   } catch {
@@ -189,6 +203,7 @@ interface WalkInBody {
   // optional visit record fields
   include_visit?: boolean;
   visit_date_ad?: string;
+  visit_time?: string;
   chief_complaint?: string;
   visit_notes?: string;
   prescribed_medicines?: string;
@@ -227,6 +242,7 @@ export async function POST(request: NextRequest) {
     // Optional visit fields
     include_visit,
     visit_date_ad,
+    visit_time: rawVisitTime,
     chief_complaint,
     visit_notes,
     prescribed_medicines,
@@ -237,11 +253,48 @@ export async function POST(request: NextRequest) {
     complete_booking,
   } = body;
 
+  // Validate and normalise visit_time (HH:mm or HH:mm:ss) — nullable.
+  // Hours 00-23, minutes 00-59, optional seconds 00-59.
+  let walkInVisitTime: string | null = null;
+  if (rawVisitTime && typeof rawVisitTime === "string") {
+    const trimmed = rawVisitTime.trim();
+    const vtParts = trimmed.split(":").map(Number);
+    const vtShape = /^\d{2}:\d{2}(:\d{2})?$/.test(trimmed);
+    const vtRange =
+      vtShape &&
+      vtParts[0] >= 0 && vtParts[0] <= 23 &&
+      vtParts[1] >= 0 && vtParts[1] <= 59 &&
+      (vtParts[2] === undefined || (vtParts[2] >= 0 && vtParts[2] <= 59));
+    if (!vtRange) {
+      return NextResponse.json(
+        { success: false, error: "visit_time must be a valid time in HH:mm or HH:mm:ss format (hours 00-23, minutes/seconds 00-59)." },
+        { status: 400 }
+      );
+    }
+    walkInVisitTime = trimmed.length === 5 ? `${trimmed}:00` : trimmed;
+  }
+
   // ---- Validate specialist_id ----
   if (!specialist_id) {
     return NextResponse.json(
       { success: false, error: "Specialist visit is required." },
       { status: 400 }
+    );
+  }
+
+  // ---- Validate problem (required for walk-in booking creation) ----
+  if (!problem || !problem.trim()) {
+    return NextResponse.json(
+      { success: false, error: "Problem / Reason for Visit is required.", field: "problem" },
+      { status: 400 }
+    );
+  }
+
+  // Linked specialists may only create walk-ins for their own specialist visits.
+  if (isLinkedSpecialist(auth.profile) && !auth.profile.specialistIds.includes(specialist_id)) {
+    return NextResponse.json(
+      { success: false, error: "Not found." },
+      { status: 404 }
     );
   }
 
@@ -258,6 +311,31 @@ export async function POST(request: NextRequest) {
         { success: false, error: "Specialist visit not found." },
         { status: 404 }
       );
+    }
+
+    // ---- Capacity check (max_patients = null means unlimited) ----
+    if (specialist.max_patients !== null && specialist.max_patients !== undefined) {
+      const { count: currentBookings, error: countErr } = await supabaseAdmin
+        .from("bookings")
+        .select("id", { count: "exact", head: true })
+        .eq("booking_type", "specialist")
+        .eq("specialist_id", specialist_id)
+        .in("status", ["pending", "confirmed", "completed"]);
+
+      if (countErr) {
+        console.error("[specialist-walk-in] capacity count error", countErr);
+      } else if (currentBookings !== null && currentBookings >= (specialist.max_patients as number)) {
+        return NextResponse.json(
+          {
+            success: false,
+            error: "This specialist visit has reached its maximum patient capacity.",
+            code: "SPECIALIST_CAPACITY_REACHED",
+            max_patients: specialist.max_patients,
+            current_bookings: currentBookings,
+          },
+          { status: 422 }
+        );
+      }
     }
 
     // ---- Resolve patient: either use existing or create new ----
@@ -368,14 +446,18 @@ export async function POST(request: NextRequest) {
           identity_status: identityStatus,
         };
         if (date_of_birth?.trim()) insertData.date_of_birth = date_of_birth.trim();
-        if (general_notes?.trim()) insertData.general_notes = general_notes.trim();
+        if (general_notes?.trim()) insertData.notes = general_notes.trim();
         if (identity_notes?.trim()) insertData.identity_notes = identity_notes.trim();
 
-        const { data: newPatient } = await supabaseAdmin
+        const { data: newPatient, error: patientInsertErr } = await supabaseAdmin
           .from("patients")
           .insert(insertData)
           .select("id")
           .single();
+
+        if (patientInsertErr) {
+          console.error("[specialist-bookings POST] patient insert failed:", patientInsertErr.message, patientInsertErr.code);
+        }
 
         if (newPatient) {
           patientId = newPatient.id;
@@ -389,8 +471,13 @@ export async function POST(request: NextRequest) {
 
     // ---- Guard: patient_id must be resolved ----
     if (!patientId) {
+      console.error("[specialist-bookings POST] patient resolution failed for specialist_id:", specialist_id);
       return NextResponse.json(
-        { success: false, error: "Could not resolve or create patient record. Please check patient details and try again." },
+        {
+          success: false,
+          error: "Could not resolve or create patient record. Please check patient details and try again.",
+          field: "patient",
+        },
         { status: 400 }
       );
     }
@@ -438,13 +525,22 @@ export async function POST(request: NextRequest) {
     // ---- Optionally create visit record ----
     let visitCreated = false;
     if (include_visit && patientId && visit_date_ad) {
+      const visitBsResult = adToBS(visit_date_ad);
+      if (!visitBsResult) {
+        return NextResponse.json(
+          { success: false, error: "visit_date_ad is not a valid date or is outside the supported range." },
+          { status: 400 }
+        );
+      }
+      const visitDateBS = `${visitBsResult.day} ${BS_MONTHS[visitBsResult.month]} ${visitBsResult.year}`;
       const { error: visitErr } = await supabaseAdmin
         .from("patient_visits")
         .insert({
           patient_id: patientId,
           booking_id: booking.id,
           visit_date_ad,
-          visit_date_bs: "",
+          visit_date_bs: visitDateBS,
+          visit_time: walkInVisitTime,
           chief_complaint: chief_complaint || problem?.trim() || null,
           visit_notes: visit_notes || null,
           prescribed_medicines: prescribed_medicines || null,
