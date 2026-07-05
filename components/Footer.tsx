@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { CLINIC_INFO } from "@/lib/clinicInfo";
 
 export default function Footer() {
   return (
@@ -8,7 +9,7 @@ export default function Footer() {
           {/* Column 1: Clinic Info */}
           <div>
             <h2 className="font-heading text-lg font-bold text-white">
-              Dr. Bishnu Acharya Medical Practice
+              {CLINIC_INFO.name}
             </h2>
             <p className="mt-3 font-body text-base text-white/80">
               Professional healthcare with an advanced booking system for your
@@ -48,22 +49,22 @@ export default function Footer() {
             </h3>
             <address className="mt-3 space-y-2 not-italic">
               <p className="font-body text-base text-white/80">
-                New Baneshwor, Kathmandu
+                {CLINIC_INFO.address}
               </p>
               <p>
                 <a
-                  href="tel:+9771234567890"
+                  href={CLINIC_INFO.phoneHref}
                   className="font-body text-base text-white/80 hover:text-white transition-colors"
                 >
-                  +977-9868617515
+                  {CLINIC_INFO.phone}
                 </a>
               </p>
               <p>
                 <a
-                  href="mailto:info@dracharya.com"
+                  href={CLINIC_INFO.emailHref}
                   className="font-body text-base text-white/80 hover:text-white transition-colors"
                 >
-                  dr.bishnuacharya.np@gmail.com
+                  {CLINIC_INFO.email}
                 </a>
               </p>
             </address>
@@ -75,8 +76,8 @@ export default function Footer() {
               Opening Hours
             </h3>
             <div className="mt-3 space-y-2 font-body text-base text-white/80">
-              <p>Sunday &ndash; Saturday</p>
-              <p>9:00 AM &ndash; 5:00 PM</p>
+              <p>{CLINIC_INFO.hoursDays}</p>
+              <p>{CLINIC_INFO.hoursTime}</p>
               <p className="font-semibold text-accent-success">
                 24/7 Emergency Available
               </p>
