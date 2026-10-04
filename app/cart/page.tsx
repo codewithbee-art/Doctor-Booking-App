@@ -23,7 +23,7 @@ type FulfillmentMethod = "pickup" | "delivery";
 
 interface OrderSuccessData {
   order_number: string;
-  order_id: string;
+  receipt_token: string;
   order_status: string;
   has_consultation_items: boolean;
   total: number;
@@ -136,7 +136,7 @@ export default function CartPage() {
 
       setSuccess({
         order_number: data.order_number,
-        order_id: data.order_id,
+        receipt_token: data.receipt_token,
         order_status: data.order_status,
         has_consultation_items: data.has_consultation_items,
         total: data.total,
@@ -196,7 +196,7 @@ export default function CartPage() {
           </div>
           <div className="mt-8 flex flex-wrap justify-center gap-4">
             <Link
-              href={`/receipt?type=order&id=${success.order_id}`}
+              href={`/receipt?type=order&token=${success.receipt_token}`}
               className="rounded-lg bg-primary px-6 py-3 font-body text-sm font-semibold text-white hover:bg-primary/90 transition-colors"
             >
               View Receipt

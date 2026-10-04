@@ -3,6 +3,7 @@ import { supabaseAdmin } from "@/lib/supabaseAdmin";
 import { normalizePhone } from "@/lib/normalizePhone";
 import { verifyAdmin, isLinkedSpecialist } from "@/lib/adminAuth";
 import { adToBS, BS_MONTHS } from "@/lib/dateConvert";
+import { generateReceiptToken, generateBookingReference } from "@/lib/paymentUtils";
 
 const PHONE_REGEX = /^[0-9+\-\s()]{7,20}$/;
 const EMAIL_REGEX = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
@@ -88,7 +89,7 @@ export async function GET(request: NextRequest) {
     // individual booking or checkup endpoints when a record is opened.
     let bookingsQuery = supabaseAdmin
       .from("bookings")
-      .select("id, patient_id, patient_name, patient_phone, appointment_date_bs, appointment_date_ad, appointment_time, booking_type, specialist_id, status, booking_source")
+      .select("id, patient_id, patient_name, patient_phone, appointment_date_bs, appointment_date_ad, appointment_time, booking_type, specialist_id, status, booking_source, booking_reference")
       .eq("booking_type", "specialist")
       .in("specialist_id", specialistIds)
       .order("appointment_time", { ascending: true });
@@ -112,7 +113,8 @@ export async function GET(request: NextRequest) {
       filteredBookings = filteredBookings.filter(
         (b) =>
           b.patient_name?.toLowerCase().includes(searchFilter) ||
-          b.patient_phone?.toLowerCase().includes(searchFilter)
+          b.patient_phone?.toLowerCase().includes(searchFilter) ||
+          b.booking_reference?.toLowerCase().includes(searchFilter)
       );
     }
 
@@ -495,6 +497,8 @@ export async function POST(request: NextRequest) {
     if (walkInTime.length === 5) walkInTime = `${walkInTime}:00`;
 
     // ---- Insert booking ----
+    const receiptToken = generateReceiptToken();
+    const bookingRef = generateBookingReference("walk_in");
     const { data: booking, error: insertError } = await supabaseAdmin
       .from("bookings")
       .insert({
@@ -510,6 +514,8 @@ export async function POST(request: NextRequest) {
         status: "confirmed",
         patient_id: patientId,
         booking_source: "walk_in",
+        receipt_token: receiptToken,
+        booking_reference: bookingRef,
       })
       .select("id")
       .single();

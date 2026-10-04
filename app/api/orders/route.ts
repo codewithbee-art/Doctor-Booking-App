@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { supabaseAdmin } from "@/lib/supabaseAdmin";
-import { getPaymentMethodsSnapshot } from "@/lib/paymentUtils";
+import { generateReceiptToken, getPaymentMethodsSnapshot } from "@/lib/paymentUtils";
 import { sendOrderEmails } from "@/lib/email/sendEmails";
 
 export const dynamic = "force-dynamic";
@@ -200,7 +200,8 @@ export async function POST(request: NextRequest) {
       attempts++;
     }
 
-    // ---- Fetch payment methods snapshot ----------------------------
+    // ---- Generate receipt token + fetch payment methods snapshot ---
+    const receiptToken = generateReceiptToken();
     const paymentMethodsSnapshot = await getPaymentMethodsSnapshot();
 
     // ---- Insert order ---------------------------------------------
@@ -224,8 +225,9 @@ export async function POST(request: NextRequest) {
         notes: body.notes?.trim() || null,
         payment_methods_snapshot: paymentMethodsSnapshot.length > 0 ? paymentMethodsSnapshot : null,
         payment_reference: orderNumber,
+        receipt_token: receiptToken,
       })
-      .select("id, order_number")
+      .select("id, order_number, receipt_token")
       .single();
 
     if (orderErr || !order) {
@@ -255,7 +257,7 @@ export async function POST(request: NextRequest) {
     let adminEmailSent = false;
     try {
       const emailResult = await sendOrderEmails({
-        orderId: order.id,
+        receiptToken: order.receipt_token,
         orderNumber: order.order_number,
         customerName: body.customer_name.trim(),
         customerPhone: body.customer_phone.trim(),
@@ -287,7 +289,7 @@ export async function POST(request: NextRequest) {
     return NextResponse.json({
       success: true,
       order_number: order.order_number,
-      order_id: order.id,
+      receipt_token: order.receipt_token,
       order_status: orderStatus,
       has_consultation_items: hasConsultation,
       total,

@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { supabaseAdmin } from "@/lib/supabaseAdmin";
 import { normalizePhone } from "@/lib/normalizePhone";
-import { generateBookingReference, getPaymentMethodsSnapshot } from "@/lib/paymentUtils";
+import { generateBookingReference, generateReceiptToken, getPaymentMethodsSnapshot } from "@/lib/paymentUtils";
 import { sendSpecialistBookingEmails } from "@/lib/email/sendEmails";
 
 export const dynamic = "force-dynamic";
@@ -218,6 +218,7 @@ export async function POST(
 
     // ---- Generate reference + snapshot ----
     const bookingReference = generateBookingReference("specialist");
+    const receiptToken = generateReceiptToken();
     const paymentMethodsSnapshot = await getPaymentMethodsSnapshot();
 
     // ---- Insert booking ----
@@ -237,9 +238,10 @@ export async function POST(
         patient_id: patientId,
         booking_source: "online",
         booking_reference: bookingReference,
+        receipt_token: receiptToken,
         payment_methods_snapshot: paymentMethodsSnapshot.length > 0 ? paymentMethodsSnapshot : null,
       })
-      .select("id")
+      .select("id, receipt_token")
       .single();
 
     if (insertError || !booking) {
@@ -255,7 +257,7 @@ export async function POST(
     let adminEmailSent = false;
     try {
       const emailResult = await sendSpecialistBookingEmails({
-        bookingId: booking.id,
+        receiptToken: booking.receipt_token,
         bookingReference,
         patientName: trimmedName,
         patientPhone: trimmedPhone,
@@ -278,7 +280,7 @@ export async function POST(
 
     return NextResponse.json({
       success: true,
-      booking_id: booking.id,
+      receipt_token: booking.receipt_token,
       booking_reference: bookingReference,
       specialist_name: specialist.specialist_name,
       emailSent,

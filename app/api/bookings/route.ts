@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { supabaseAdmin } from "@/lib/supabaseAdmin";
 import { normalizePhone } from "@/lib/normalizePhone";
-import { generateBookingReference, getPaymentMethodsSnapshot } from "@/lib/paymentUtils";
+import { generateBookingReference, generateReceiptToken, getPaymentMethodsSnapshot } from "@/lib/paymentUtils";
 import { sendBookingEmails } from "@/lib/email/sendEmails";
 import { verifyAdmin, isLinkedSpecialist } from "@/lib/adminAuth";
 
@@ -38,7 +38,7 @@ export async function GET(request: NextRequest) {
     let bookingsQuery = supabaseAdmin
       .from("bookings")
       .select(
-        "id, patient_id, patient_name, patient_phone, patient_email, problem, appointment_date_bs, appointment_date_ad, appointment_time, booking_type, specialist_id, status, cancellation_reason, cancelled_at, created_at, booking_source, consultation_mode, privacy_preference, payment_preference, payment_status, counselling_reason"
+        "id, patient_id, patient_name, patient_phone, patient_email, problem, appointment_date_bs, appointment_date_ad, appointment_time, booking_type, specialist_id, status, cancellation_reason, cancelled_at, created_at, booking_source, consultation_mode, privacy_preference, payment_preference, payment_status, counselling_reason, receipt_token, booking_reference, paid_amount, payment_reference, payment_note, paid_at"
       );
 
     if (linkedSpecialist) {
@@ -343,6 +343,7 @@ export async function POST(request: NextRequest) {
 
     const bookingType = isCounselling ? "counselling" : "regular";
     const bookingReference = generateBookingReference(bookingType as "regular" | "specialist" | "counselling");
+    const receiptToken = generateReceiptToken();
     const paymentMethodsSnapshot = await getPaymentMethodsSnapshot();
 
     // ---- Insert the booking ----
@@ -359,6 +360,7 @@ export async function POST(request: NextRequest) {
       status: "pending",
       patient_id: patientId,
       booking_reference: bookingReference,
+      receipt_token: receiptToken,
       payment_methods_snapshot: paymentMethodsSnapshot.length > 0 ? paymentMethodsSnapshot : null,
     };
 
@@ -373,7 +375,7 @@ export async function POST(request: NextRequest) {
     const { data: booking, error: insertError } = await supabaseAdmin
       .from("bookings")
       .insert(insertData)
-      .select("id")
+      .select("id, receipt_token")
       .single();
 
     if (insertError || !booking) {
@@ -395,7 +397,7 @@ export async function POST(request: NextRequest) {
     let adminEmailSent = false;
     try {
       const emailResult = await sendBookingEmails({
-        bookingId: booking.id,
+        receiptToken: booking.receipt_token,
         bookingReference,
         patientName: trimmedName,
         patientPhone: trimmedPhone,
@@ -419,7 +421,7 @@ export async function POST(request: NextRequest) {
 
     return NextResponse.json({
       success: true,
-      booking_id: booking.id,
+      receipt_token: booking.receipt_token,
       booking_reference: bookingReference,
       emailSent,
       adminEmailSent,

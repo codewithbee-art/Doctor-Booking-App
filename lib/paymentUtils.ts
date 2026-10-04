@@ -1,4 +1,19 @@
+import { randomBytes } from "crypto";
 import { supabaseAdmin } from "@/lib/supabaseAdmin";
+
+/* ------------------------------------------------------------------ */
+/*  Receipt Token Generation                                           */
+/* ------------------------------------------------------------------ */
+
+/**
+ * Generate a cryptographically secure receipt token.
+ * Uses Node.js crypto.randomBytes — NOT Math.random().
+ * Output: 40-character lowercase hex string, 160 bits of entropy.
+ * Suitable as the sole access credential for a public receipt URL.
+ */
+export function generateReceiptToken(): string {
+  return randomBytes(20).toString("hex");
+}
 
 /* ------------------------------------------------------------------ */
 /*  Reference Number Generation                                        */
@@ -12,7 +27,7 @@ import { supabaseAdmin } from "@/lib/supabaseAdmin";
  *   SPEC-DDMMYYYY-XXXX (specialist bookings)
  *   PRIV-DDMMYYYY-XXXX (private counselling bookings)
  */
-export function generateBookingReference(type: "regular" | "specialist" | "counselling"): string {
+export function generateBookingReference(type: "regular" | "specialist" | "counselling" | "walk_in"): string {
   const now = new Date();
   const dd = String(now.getDate()).padStart(2, "0");
   const mm = String(now.getMonth() + 1).padStart(2, "0");
@@ -20,7 +35,11 @@ export function generateBookingReference(type: "regular" | "specialist" | "couns
   const datePart = `${dd}${mm}${yyyy}`;
   const rand = Math.random().toString(36).substring(2, 6).toUpperCase();
 
-  const prefix = type === "specialist" ? "SPEC" : type === "counselling" ? "PRIV" : "REG";
+  const prefix =
+    type === "specialist" ? "SPEC" :
+    type === "counselling" ? "PRIV" :
+    type === "walk_in"    ? "WALK" :
+    "REG";
   return `${prefix}-${datePart}-${rand}`;
 }
 

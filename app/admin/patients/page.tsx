@@ -67,6 +67,11 @@ interface PatientBooking {
   payment_preference: string | null;
   payment_status: string | null;
   counselling_reason: string | null;
+  booking_reference: string | null;
+  paid_amount: number | null;
+  payment_reference: string | null;
+  payment_note: string | null;
+  paid_at: string | null;
 }
 
 const CANCEL_REASON_PRESETS = [
@@ -272,6 +277,14 @@ function AdminPatientsContent() {
   const [viewBookingUpdating, setViewBookingUpdating] = useState(false);
   const [viewBookingError, setViewBookingError] = useState<string | null>(null);
   const [restoreFailedIds, setRestoreFailedIds] = useState<Set<string>>(new Set());
+
+  // Payment state (view booking modal)
+  const [paymentSaving, setPaymentSaving] = useState(false);
+  const [paymentError, setPaymentError] = useState<string | null>(null);
+  const [paymentEditOpen, setPaymentEditOpen] = useState(false);
+  const [paymentAmtInput, setPaymentAmtInput] = useState("");
+  const [paymentRefInput, setPaymentRefInput] = useState("");
+  const [paymentNoteInput, setPaymentNoteInput] = useState("");
 
   // Cancel reason state (from View Booking modal)
   const [cancelBooking, setCancelBooking] = useState<PatientBooking | null>(null);
@@ -704,6 +717,36 @@ function AdminPatientsContent() {
       setLinkingInProgress(false);
     }
   }, [linkingBookingId, selectedPatient, openDetail]);
+
+  // Update payment from View Booking modal
+  const updatePayment = useCallback(async (
+    bookingId: string,
+    updates: {
+      payment_status?: string;
+      paid_amount?: number | null;
+      payment_reference?: string | null;
+      payment_note?: string | null;
+    }
+  ) => {
+    setPaymentSaving(true);
+    setPaymentError(null);
+    try {
+      const res = await adminFetch(`/api/bookings/${bookingId}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(updates),
+      });
+      const json = await res.json();
+      if (!res.ok) throw new Error(json.error || "Payment update failed");
+      setViewBooking((prev) => prev ? { ...prev, ...updates } : prev);
+      setPatientBookings((cur) => cur.map((b) => b.id === bookingId ? { ...b, ...updates } : b));
+    } catch (err) {
+      setPaymentError(err instanceof Error ? err.message : "Payment update failed");
+      setTimeout(() => setPaymentError(null), 6000);
+    } finally {
+      setPaymentSaving(false);
+    }
+  }, []);
 
   // Update booking status from View Booking modal
   const updateBookingStatusFromModal = useCallback(async (bookingId: string, newStatus: string) => {
@@ -1314,9 +1357,15 @@ function AdminPatientsContent() {
                                 {formatBS(b.appointment_date_ad)} <span className="font-normal text-xs text-text-secondary">({formatDate(b.appointment_date_ad)})</span> at {formatTime(b.appointment_time)}
                               </p>
                               <p className="font-body text-xs text-text-secondary truncate">{b.problem}</p>
+                              {b.booking_reference && (
+                                <p className="font-mono text-xs text-text-secondary mt-0.5">{b.booking_reference}</p>
+                              )}
                               <div className="mt-1 flex flex-wrap gap-1">
                                 <span className={`inline-block rounded-full border px-2.5 py-0.5 text-xs font-semibold capitalize ${STATUS_STYLES[b.status] || ""}`}>
                                   {b.status}
+                                </span>
+                                <span className="inline-block rounded-full border border-border bg-bg-light px-2.5 py-0.5 text-xs font-semibold capitalize text-text-secondary">
+                                  {b.payment_status ?? "unpaid"}
                                 </span>
                                 {b.booking_type === "specialist" && (
                                   <span className="inline-block rounded-full border border-purple-200 bg-purple-50 px-2.5 py-0.5 text-xs font-semibold text-purple-700">
@@ -1341,7 +1390,7 @@ function AdminPatientsContent() {
                                 </button>
                               )}
                               <button
-                                onClick={() => { setViewBooking(b); setViewBookingError(null); }}
+                                onClick={() => { setViewBooking(b); setViewBookingError(null); setPaymentEditOpen(false); setPaymentError(null); }}
                                 className="rounded-lg border border-border bg-white px-3 py-1.5 font-body text-xs font-semibold text-text-primary hover:bg-bg-light transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
                               >
                                 View
@@ -1367,8 +1416,11 @@ function AdminPatientsContent() {
                             <th className="pb-2 pr-4 font-semibold text-text-secondary">Date</th>
                             <th className="pb-2 pr-4 font-semibold text-text-secondary">Time</th>
                             <th className="pb-2 pr-4 font-semibold text-text-secondary">Type</th>
+                            <th className="pb-2 pr-4 font-semibold text-text-secondary">Reference</th>
                             <th className="pb-2 pr-4 font-semibold text-text-secondary">Problem</th>
-                            <th className="pb-2 font-semibold text-text-secondary">Status</th>
+                            <th className="pb-2 pr-4 font-semibold text-text-secondary">Status</th>
+                            <th className="pb-2 pr-4 font-semibold text-text-secondary">Payment</th>
+                            <th className="pb-2 font-semibold text-text-secondary"></th>
                           </tr>
                         </thead>
                         <tbody>
@@ -1391,14 +1443,32 @@ function AdminPatientsContent() {
                                   )}
                                 </div>
                               </td>
+                              <td className="py-2 pr-4">
+                                {b.booking_reference
+                                  ? <span className="font-mono text-xs text-text-secondary">{b.booking_reference}</span>
+                                  : <span className="text-text-secondary text-xs">—</span>}
+                              </td>
                               <td className="py-2 pr-4 text-text-primary max-w-[200px] truncate">{b.problem}</td>
-                              <td className="py-2">
+                              <td className="py-2 pr-4">
                                 <span className={`inline-block rounded-full border px-2.5 py-0.5 text-xs font-semibold capitalize ${STATUS_STYLES[b.status] || ""}`}>
                                   {b.status}
                                 </span>
                                 {b.status === "cancelled" && b.cancellation_reason && (
                                   <p className="mt-0.5 text-xs text-red-600 max-w-[180px] truncate" title={b.cancellation_reason}>{b.cancellation_reason}</p>
                                 )}
+                              </td>
+                              <td className="py-2 pr-4">
+                                <span className="inline-block rounded-full border border-border bg-bg-light px-2.5 py-0.5 text-xs font-semibold capitalize text-text-secondary">
+                                  {b.payment_status ?? "unpaid"}
+                                </span>
+                              </td>
+                              <td className="py-2">
+                                <button
+                                  onClick={() => { setViewBooking(b); setViewBookingError(null); setPaymentEditOpen(false); setPaymentError(null); }}
+                                  className="rounded-lg border border-border bg-white px-3 py-1 font-body text-xs font-semibold text-text-primary hover:bg-bg-light transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+                                >
+                                  View
+                                </button>
                               </td>
                             </tr>
                           ))}
@@ -2162,6 +2232,107 @@ function AdminPatientsContent() {
                 <div className="flex gap-3"><dt className="w-24 flex-shrink-0 font-semibold text-text-secondary">Cancelled</dt><dd className="text-text-primary">{new Date(viewBooking.cancelled_at).toLocaleString("en-GB", { day: "numeric", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit" })}</dd></div>
               )}
             </dl>
+
+            {/* Payment Section */}
+            <div className="mb-4 rounded-lg border border-border bg-bg-light p-3 space-y-3">
+              <p className="font-body text-xs font-semibold uppercase tracking-wider text-text-secondary">Payment</p>
+              {viewBooking.booking_reference && (
+                <div className="flex gap-3 text-sm">
+                  <span className="font-semibold text-text-secondary w-24 flex-shrink-0">Reference</span>
+                  <span className="font-mono text-xs text-text-primary bg-white border border-border rounded px-2 py-0.5">{viewBooking.booking_reference}</span>
+                </div>
+              )}
+              <div className="flex items-center gap-3 text-sm">
+                <span className="font-semibold text-text-secondary w-24 flex-shrink-0">Status</span>
+                <select
+                  value={viewBooking.payment_status ?? "unpaid"}
+                  onChange={(e) => updatePayment(viewBooking.id, { payment_status: e.target.value })}
+                  disabled={paymentSaving}
+                  className="rounded-lg border border-border bg-white px-3 py-1.5 font-body text-sm text-text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary disabled:opacity-60"
+                >
+                  <option value="unpaid">Unpaid</option>
+                  <option value="pending">Pending</option>
+                  <option value="paid">Paid</option>
+                  <option value="failed">Failed</option>
+                  <option value="refunded">Refunded</option>
+                </select>
+              </div>
+              {!paymentEditOpen && (
+                <button
+                  onClick={() => {
+                    setPaymentAmtInput(viewBooking.paid_amount != null ? String(viewBooking.paid_amount) : "");
+                    setPaymentRefInput(viewBooking.payment_reference ?? "");
+                    setPaymentNoteInput(viewBooking.payment_note ?? "");
+                    setPaymentEditOpen(true);
+                  }}
+                  className="font-body text-xs text-primary hover:underline"
+                >
+                  {viewBooking.paid_amount || viewBooking.payment_reference || viewBooking.payment_note ? "Edit payment details" : "+ Add payment details"}
+                </button>
+              )}
+              {paymentEditOpen && (
+                <div className="space-y-2">
+                  <input
+                    type="number"
+                    min="0"
+                    step="0.01"
+                    placeholder="Paid amount (NPR)"
+                    value={paymentAmtInput}
+                    onChange={(e) => setPaymentAmtInput(e.target.value)}
+                    className="w-full rounded-lg border border-border bg-white px-3 py-1.5 font-body text-sm text-text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+                  />
+                  <input
+                    type="text"
+                    placeholder="Payment / transaction reference"
+                    value={paymentRefInput}
+                    onChange={(e) => setPaymentRefInput(e.target.value)}
+                    className="w-full rounded-lg border border-border bg-white px-3 py-1.5 font-body text-sm text-text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+                  />
+                  <textarea
+                    placeholder="Payment note (optional)"
+                    value={paymentNoteInput}
+                    onChange={(e) => setPaymentNoteInput(e.target.value)}
+                    rows={2}
+                    className="w-full rounded-lg border border-border bg-white px-3 py-1.5 font-body text-sm text-text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary resize-none"
+                  />
+                  <div className="flex gap-2">
+                    <button
+                      onClick={async () => {
+                        await updatePayment(viewBooking.id, {
+                          paid_amount: paymentAmtInput.trim() ? parseFloat(paymentAmtInput) : null,
+                          payment_reference: paymentRefInput.trim() || null,
+                          payment_note: paymentNoteInput.trim() || null,
+                        });
+                        setPaymentEditOpen(false);
+                      }}
+                      disabled={paymentSaving}
+                      className="rounded-lg bg-primary px-4 py-1.5 font-body text-xs font-semibold text-white hover:bg-primary/90 transition-colors disabled:opacity-60"
+                    >
+                      {paymentSaving ? "Saving…" : "Save Details"}
+                    </button>
+                    <button
+                      onClick={() => setPaymentEditOpen(false)}
+                      className="rounded-lg border border-border bg-white px-4 py-1.5 font-body text-xs font-semibold text-text-primary hover:bg-bg-light transition-colors"
+                    >
+                      Cancel
+                    </button>
+                  </div>
+                </div>
+              )}
+              {viewBooking.paid_amount != null && !paymentEditOpen && (
+                <div className="flex gap-3 text-sm"><span className="font-semibold text-text-secondary w-24 flex-shrink-0">Paid Amt.</span><span className="text-text-primary">NPR {viewBooking.paid_amount}</span></div>
+              )}
+              {viewBooking.payment_reference && !paymentEditOpen && (
+                <div className="flex gap-3 text-sm"><span className="font-semibold text-text-secondary w-24 flex-shrink-0">Txn. Ref.</span><span className="text-text-primary">{viewBooking.payment_reference}</span></div>
+              )}
+              {viewBooking.payment_note && !paymentEditOpen && (
+                <div className="flex gap-3 text-sm"><span className="font-semibold text-text-secondary w-24 flex-shrink-0">Note</span><span className="text-text-primary">{viewBooking.payment_note}</span></div>
+              )}
+              {viewBooking.paid_at && (
+                <div className="flex gap-3 text-sm"><span className="font-semibold text-text-secondary w-24 flex-shrink-0">Paid At</span><span className="text-text-primary">{new Date(viewBooking.paid_at).toLocaleString("en-GB", { day: "numeric", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit" })}</span></div>
+              )}
+              {paymentError && <p className="font-body text-xs text-danger">{paymentError}</p>}
+            </div>
 
             {viewBookingError && (
               <div className="mb-4 rounded-lg border border-danger/40 bg-danger/10 px-4 py-3">

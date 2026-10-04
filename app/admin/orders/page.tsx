@@ -38,6 +38,7 @@ interface Order {
   paid_at: string | null;
   created_at: string;
   updated_at: string;
+  receipt_token: string | null;
 }
 
 interface OrderItem {
@@ -741,14 +742,16 @@ export default function AdminOrdersPage() {
                 <div className="flex items-center justify-between mb-2">
                   <h3 className="font-body text-xs font-semibold text-text-secondary uppercase tracking-wide">Payment Details</h3>
                   <div className="flex items-center gap-2">
-                    <a
-                      href={`/receipt?type=order&id=${selectedOrder.id}`}
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      className="rounded-md bg-slate-100 px-2 py-1 font-body text-[10px] font-semibold text-primary hover:bg-slate-200 transition-colors"
-                    >
-                      View Receipt
-                    </a>
+                    {selectedOrder.receipt_token && (
+                      <a
+                        href={`/receipt?type=order&token=${selectedOrder.receipt_token}`}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="rounded-md bg-slate-100 px-2 py-1 font-body text-[10px] font-semibold text-primary hover:bg-slate-200 transition-colors"
+                      >
+                        View Receipt
+                      </a>
+                    )}
                     {!editingPayment && (
                       <button
                         onClick={() => {
