@@ -100,6 +100,12 @@ interface PatientVisit {
   updated_at: string;
 }
 
+interface DeletePatientSummary {
+  bookings: number;
+  visits: number;
+  protected_bookings: number;
+}
+
 /* ------------------------------------------------------------------ */
 /*  Helpers                                                            */
 /* ------------------------------------------------------------------ */
@@ -315,6 +321,15 @@ function AdminPatientsContent() {
   const [linkSearchResults, setLinkSearchResults] = useState<PatientListItem[]>([]);
   const [linkingInProgress, setLinkingInProgress] = useState(false);
   const [linkError, setLinkError] = useState<string | null>(null);
+
+  // Delete Patient state
+  const [deletePatientOpen, setDeletePatientOpen] = useState(false);
+  const [deletePatientMode, setDeletePatientMode] = useState<"safe" | "force" | null>(null);
+  const [deletePatientSummary, setDeletePatientSummary] = useState<DeletePatientSummary | null>(null);
+  const [deletePatientConfirmText, setDeletePatientConfirmText] = useState("");
+  const [deletePatientDeleting, setDeletePatientDeleting] = useState(false);
+  const [deletePatientError, setDeletePatientError] = useState<string | null>(null);
+  const [deletePatientSuccess, setDeletePatientSuccess] = useState<{ title: string; detail: string } | null>(null);
 
   // Auth + Role check
   useEffect(() => {
@@ -941,6 +956,97 @@ function AdminPatientsContent() {
     setShowVisitForm(true);
   }, [openDetail, resetVisitForm]);
 
+  // Open delete patient modal — UX pre-check from loaded state only
+  // The server always revalidates independently via the RPC.
+  const handleDeletePatientOpen = useCallback(() => {
+    if (!selectedPatient) return;
+    const hasVisits = patientVisits.length > 0;
+    const hasUnsafeBooking = patientBookings.some((b) => {
+      if (b.status !== "cancelled" && b.status !== "pending") return true;
+      if (b.payment_status != null && !["unpaid", "failed"].includes(b.payment_status)) return true;
+      if (b.paid_amount != null && b.paid_amount > 0) return true;
+      if (b.payment_reference != null) return true;
+      if (b.payment_note != null) return true;
+      if (b.paid_at != null) return true;
+      return false;
+    });
+    setDeletePatientMode(!hasVisits && !hasUnsafeBooking ? "safe" : "force");
+    setDeletePatientSummary(null);
+    setDeletePatientConfirmText("");
+    setDeletePatientError(null);
+    setDeletePatientOpen(true);
+  }, [selectedPatient, patientVisits, patientBookings]);
+
+  // Confirm delete patient — server always revalidates live DB state
+  const handleDeletePatientConfirm = useCallback(async () => {
+    if (!selectedPatient || !deletePatientMode) return;
+    setDeletePatientDeleting(true);
+    setDeletePatientError(null);
+    try {
+      const res = await adminFetch(
+        `/api/admin/patients?id=${selectedPatient.id}`,
+        {
+          method: "DELETE",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ force: deletePatientMode === "force" }),
+        }
+      );
+      const json = await res.json();
+      if (res.status === 409 && json.summary) {
+        // Server confirms safe-delete is blocked — upgrade to force confirmation
+        setDeletePatientMode("force");
+        setDeletePatientSummary(json.summary as DeletePatientSummary);
+        setDeletePatientConfirmText("");
+        return;
+      }
+      if (res.status === 404) {
+        setDeletePatientError("This patient no longer exists or may already have been deleted.");
+        return;
+      }
+      if (res.status === 403) {
+        setDeletePatientError("You do not have permission to delete patients.");
+        return;
+      }
+      if (!json.success) {
+        setDeletePatientError("Patient could not be deleted. Please try again.");
+        return;
+      }
+      // Build success message from actual server-returned counts
+      const bookingsDeleted: number = json.bookings_deleted ?? 0;
+      const visitsDeleted: number = json.visits_deleted ?? 0;
+      let title: string;
+      let detail: string;
+      if (json.mode === "force") {
+        title = "Patient and all associated records were permanently deleted";
+        const bookingPart =
+          bookingsDeleted === 0 ? null :
+          bookingsDeleted === 1 ? "1 booking was removed" :
+          `${bookingsDeleted} bookings were removed`;
+        const visitPart =
+          visitsDeleted === 0 ? null :
+          visitsDeleted === 1 ? "1 clinical visit was removed" :
+          `${visitsDeleted} clinical visits were removed`;
+        const parts = [bookingPart, visitPart].filter(Boolean);
+        detail = parts.length === 0 ? "No linked records were present." : parts.join(" and ") + ".";
+      } else {
+        title = "Patient deleted successfully";
+        detail =
+          bookingsDeleted === 0 ? "No linked bookings were present." :
+          bookingsDeleted === 1 ? "1 booking was removed." :
+          `${bookingsDeleted} bookings were removed.`;
+      }
+      setDeletePatientOpen(false);
+      setSelectedPatient(null);
+      setDeletePatientSuccess({ title, detail });
+      setTimeout(() => setDeletePatientSuccess(null), 6000);
+      fetchPatients(search);
+    } catch {
+      setDeletePatientError("Patient could not be deleted. Please try again.");
+    } finally {
+      setDeletePatientDeleting(false);
+    }
+  }, [selectedPatient, deletePatientMode, fetchPatients, search]);
+
   // Search handler
   const handleSearch = (e: React.FormEvent) => {
     e.preventDefault();
@@ -979,6 +1085,27 @@ function AdminPatientsContent() {
       <AdminPageHeader title="Patient Records" description="Search and manage patient information and visit history." />
 
       <div className="mx-auto max-w-7xl">
+        {/* Delete patient success banner */}
+        {deletePatientSuccess && (
+          <div className="mb-6 flex items-start gap-3 rounded-2xl border border-green-300 bg-green-50 px-5 py-4">
+            <svg className="mt-0.5 h-5 w-5 flex-shrink-0 text-green-600" fill="none" stroke="currentColor" strokeWidth={2} viewBox="0 0 24 24">
+              <path strokeLinecap="round" strokeLinejoin="round" d="M9 12.75L11.25 15 15 9.75M21 12a9 9 0 11-18 0 9 9 0 0118 0z" />
+            </svg>
+            <div className="min-w-0">
+              <p className="font-body text-sm font-semibold text-green-800">{deletePatientSuccess.title}</p>
+              <p className="font-body text-xs text-green-700 mt-0.5">{deletePatientSuccess.detail}</p>
+            </div>
+            <button
+              onClick={() => setDeletePatientSuccess(null)}
+              aria-label="Dismiss"
+              className="ml-auto flex-shrink-0 rounded p-0.5 text-green-600 hover:bg-green-100 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-green-500"
+            >
+              <svg className="h-4 w-4" fill="none" stroke="currentColor" strokeWidth={2} viewBox="0 0 24 24">
+                <path strokeLinecap="round" strokeLinejoin="round" d="M6 18L18 6M6 6l12 12" />
+              </svg>
+            </button>
+          </div>
+        )}
         <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
           {/* ===== Left: Patient List ===== */}
           <div className="lg:col-span-1">
@@ -1741,6 +1868,23 @@ function AdminPatientsContent() {
                     </div>
                   ) : null}
                 </div>
+
+                {/* ===== Danger Zone — owner only ===== */}
+                {hasRole("owner") && (
+                  <div className="rounded-2xl border border-red-200 bg-red-50 p-6 shadow-sm">
+                    <h2 className="font-heading text-base font-bold text-red-800 mb-1">Danger Zone</h2>
+                    <p className="font-body text-xs text-red-700 mb-4">Destructive actions — visible to owner only. These cannot be undone.</p>
+                    <button
+                      onClick={handleDeletePatientOpen}
+                      className="inline-flex items-center gap-2 rounded-lg border border-red-400 bg-white px-4 py-2 font-body text-sm font-semibold text-red-700 hover:bg-red-100 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-red-500"
+                    >
+                      <svg className="h-4 w-4" fill="none" stroke="currentColor" strokeWidth={2} viewBox="0 0 24 24">
+                        <path strokeLinecap="round" strokeLinejoin="round" d="M14.74 9l-.346 9m-4.788 0L9.26 9m9.968-3.21c.342.052.682.107 1.022.166m-1.022-.165L18.16 19.673a2.25 2.25 0 01-2.244 2.077H8.084a2.25 2.25 0 01-2.244-2.077L4.772 5.79m14.456 0a48.108 48.108 0 00-3.478-.397m-12 .562c.34-.059.68-.114 1.022-.165m0 0a48.11 48.11 0 013.478-.397m7.5 0v-.916c0-1.18-.91-2.164-2.09-2.201a51.964 51.964 0 00-3.32 0c-1.18.037-2.09 1.022-2.09 2.201v.916m7.5 0a48.667 48.667 0 00-7.5 0" />
+                      </svg>
+                      Delete Patient
+                    </button>
+                  </div>
+                )}
               </div>
             )}
           </div>
@@ -2783,6 +2927,177 @@ function AdminPatientsContent() {
           </div>
         </div>
       )}
+      {/* ===== Delete Patient Modal ===== */}
+      {deletePatientOpen && selectedPatient && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4"
+          onClick={() => !deletePatientDeleting && setDeletePatientOpen(false)}
+          role="dialog"
+          aria-modal="true"
+          aria-label="Delete patient"
+        >
+          <div
+            className="w-full max-w-md rounded-2xl border border-border bg-white p-6 shadow-xl"
+            onClick={(e) => e.stopPropagation()}
+          >
+            {/* Safe Delete confirmation */}
+            {deletePatientMode === "safe" && (
+              <>
+                <div className="flex items-center justify-between mb-4">
+                  <h2 className="font-heading text-lg font-bold text-text-primary">Delete Patient</h2>
+                  <button
+                    onClick={() => setDeletePatientOpen(false)}
+                    disabled={deletePatientDeleting}
+                    aria-label="Close"
+                    className="rounded-lg p-1 text-text-secondary hover:bg-bg-light transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary disabled:opacity-50"
+                  >
+                    <svg className="h-5 w-5" fill="none" stroke="currentColor" strokeWidth={2} viewBox="0 0 24 24">
+                      <path strokeLinecap="round" strokeLinejoin="round" d="M6 18L18 6M6 6l12 12" />
+                    </svg>
+                  </button>
+                </div>
+                <div className="mb-4 rounded-xl border border-green-200 bg-green-50 px-4 py-3">
+                  <p className="font-body text-sm font-semibold text-green-800">This patient has no protected clinical or financial history.</p>
+                  <p className="font-body text-xs text-green-700 mt-1">All linked cancelled bookings and the patient record will be permanently removed.</p>
+                </div>
+                <div className="mb-4 space-y-1 font-body text-sm text-text-secondary">
+                  <p><span className="font-semibold text-text-primary">{selectedPatient.name}</span> · {selectedPatient.phone}</p>
+                  <p>{patientBookings.length} booking{patientBookings.length !== 1 ? "s" : ""} · {patientVisits.length} visit{patientVisits.length !== 1 ? "s" : ""}</p>
+                </div>
+                <div className="mb-4">
+                  <label htmlFor="delete-confirm-input" className="block font-body text-sm font-semibold text-text-secondary mb-1">
+                    Type <span className="font-mono font-bold text-danger">DELETE</span> to confirm
+                  </label>
+                  <input
+                    id="delete-confirm-input"
+                    type="text"
+                    value={deletePatientConfirmText}
+                    onChange={(e) => setDeletePatientConfirmText(e.target.value)}
+                    disabled={deletePatientDeleting}
+                    placeholder="DELETE"
+                    className="w-full rounded-lg border border-border bg-white px-3 py-2 font-body text-sm text-text-primary placeholder:text-text-secondary/40 focus:border-danger focus:outline-none focus:ring-2 focus:ring-danger disabled:opacity-50"
+                    autoComplete="off"
+                  />
+                </div>
+                {deletePatientError && (
+                  <div className="mb-4 rounded-lg border border-danger/40 bg-danger/10 px-4 py-2">
+                    <p className="font-body text-sm text-danger">{deletePatientError}</p>
+                  </div>
+                )}
+                <div className="flex gap-2">
+                  <button
+                    onClick={handleDeletePatientConfirm}
+                    disabled={deletePatientDeleting || deletePatientConfirmText !== "DELETE"}
+                    className="inline-flex items-center gap-2 rounded-lg bg-red-600 px-4 py-2 font-body text-sm font-semibold text-white hover:bg-red-700 transition-colors disabled:opacity-50 disabled:cursor-not-allowed focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-red-500"
+                  >
+                    {deletePatientDeleting ? (
+                      <>
+                        <svg className="h-4 w-4 animate-spin" fill="none" viewBox="0 0 24 24">
+                          <circle className="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="4" />
+                          <path className="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8v8H4z" />
+                        </svg>
+                        Deleting…
+                      </>
+                    ) : "Permanently Delete Patient"}
+                  </button>
+                  <button
+                    onClick={() => setDeletePatientOpen(false)}
+                    disabled={deletePatientDeleting}
+                    className="rounded-lg border border-border bg-white px-4 py-2 font-body text-sm font-semibold text-text-primary hover:bg-bg-light transition-colors disabled:opacity-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+                  >
+                    Cancel
+                  </button>
+                </div>
+              </>
+            )}
+
+            {/* Force Delete confirmation */}
+            {deletePatientMode === "force" && (
+              <>
+                <div className="flex items-center justify-between mb-4">
+                  <h2 className="font-heading text-lg font-bold text-red-800">Force Delete</h2>
+                  <button
+                    onClick={() => setDeletePatientOpen(false)}
+                    disabled={deletePatientDeleting}
+                    aria-label="Close"
+                    className="rounded-lg p-1 text-text-secondary hover:bg-bg-light transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary disabled:opacity-50"
+                  >
+                    <svg className="h-5 w-5" fill="none" stroke="currentColor" strokeWidth={2} viewBox="0 0 24 24">
+                      <path strokeLinecap="round" strokeLinejoin="round" d="M6 18L18 6M6 6l12 12" />
+                    </svg>
+                  </button>
+                </div>
+                <div className="mb-4 rounded-xl border border-red-400 bg-red-100 px-4 py-3">
+                  <p className="font-body text-sm font-bold text-red-900">This Cannot Be Undone</p>
+                  <p className="font-body text-xs text-red-800 mt-1">
+                    This patient has records that would normally prevent deletion. Force Delete will permanently remove all linked bookings, visit history, payment records, and receipt tokens. Receipt URLs will stop working.
+                  </p>
+                </div>
+                {deletePatientSummary ? (
+                  <div className="mb-4 rounded-xl border border-red-200 bg-white px-4 py-3 space-y-1 font-body text-sm">
+                    <p className="font-semibold text-text-primary">{selectedPatient.name} · {selectedPatient.phone}</p>
+                    <p className="text-text-secondary">{deletePatientSummary.bookings} booking{deletePatientSummary.bookings !== 1 ? "s" : ""}</p>
+                    <p className="text-text-secondary">{deletePatientSummary.visits} clinical visit{deletePatientSummary.visits !== 1 ? "s" : ""}</p>
+                    {deletePatientSummary.protected_bookings > 0 && (
+                      <p className="text-red-700">{deletePatientSummary.protected_bookings} paid / protected booking{deletePatientSummary.protected_bookings !== 1 ? "s" : ""}</p>
+                    )}
+                  </div>
+                ) : (
+                  <div className="mb-4 space-y-1 font-body text-sm text-text-secondary">
+                    <p><span className="font-semibold text-text-primary">{selectedPatient.name}</span> · {selectedPatient.phone}</p>
+                    <p>{patientBookings.length} booking{patientBookings.length !== 1 ? "s" : ""} · {patientVisits.length} visit{patientVisits.length !== 1 ? "s" : ""}</p>
+                  </div>
+                )}
+                <div className="mb-4">
+                  <label htmlFor="force-delete-confirm-input" className="block font-body text-sm font-semibold text-text-secondary mb-1">
+                    Type <span className="font-mono font-bold text-red-700">FORCE DELETE</span> to confirm
+                  </label>
+                  <input
+                    id="force-delete-confirm-input"
+                    type="text"
+                    value={deletePatientConfirmText}
+                    onChange={(e) => setDeletePatientConfirmText(e.target.value)}
+                    disabled={deletePatientDeleting}
+                    placeholder="FORCE DELETE"
+                    className="w-full rounded-lg border border-red-300 bg-white px-3 py-2 font-body text-sm text-text-primary placeholder:text-text-secondary/40 focus:border-red-500 focus:outline-none focus:ring-2 focus:ring-red-500 disabled:opacity-50"
+                    autoComplete="off"
+                  />
+                </div>
+                {deletePatientError && (
+                  <div className="mb-4 rounded-lg border border-danger/40 bg-danger/10 px-4 py-2">
+                    <p className="font-body text-sm text-danger">{deletePatientError}</p>
+                  </div>
+                )}
+                <div className="flex gap-2">
+                  <button
+                    onClick={handleDeletePatientConfirm}
+                    disabled={deletePatientDeleting || deletePatientConfirmText !== "FORCE DELETE"}
+                    className="inline-flex items-center gap-2 rounded-lg bg-red-700 px-4 py-2 font-body text-sm font-semibold text-white hover:bg-red-800 transition-colors disabled:opacity-50 disabled:cursor-not-allowed focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-red-500"
+                  >
+                    {deletePatientDeleting ? (
+                      <>
+                        <svg className="h-4 w-4 animate-spin" fill="none" viewBox="0 0 24 24">
+                          <circle className="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="4" />
+                          <path className="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8v8H4z" />
+                        </svg>
+                        Deleting…
+                      </>
+                    ) : "Permanently Delete Patient and All Records"}
+                  </button>
+                  <button
+                    onClick={() => setDeletePatientOpen(false)}
+                    disabled={deletePatientDeleting}
+                    className="rounded-lg border border-border bg-white px-4 py-2 font-body text-sm font-semibold text-text-primary hover:bg-bg-light transition-colors disabled:opacity-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+                  >
+                    Cancel
+                  </button>
+                </div>
+              </>
+            )}
+          </div>
+        </div>
+      )}
+
     </>
   );
 }
