@@ -20,7 +20,6 @@ interface Specialist {
   available_from: string;
   available_to: string;
   consultation_fee: number | null;
-  is_active: boolean;
   bio: string | null;
   qualifications: string | null;
   experience: string | null;
@@ -34,7 +33,6 @@ interface Specialist {
   gender: string | null;
   license_number: string | null;
   consultation_mode: string | null;
-  display_order: number;
 }
 
 /* ------------------------------------------------------------------ */
