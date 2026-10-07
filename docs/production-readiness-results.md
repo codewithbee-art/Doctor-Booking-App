@@ -33,7 +33,7 @@ Do not record secrets, tokens, cookies, passwords, full patient details, or medi
 | 1 Baseline | Passed | — | — | — | — | Branch, commit, packages, migrations recorded 2026-07-12 |
 | 2 Supabase | **Passed** | 10 | — | — | — | `supabase-migration-review.md` — DB-005 Fixed (019 applied), DB-008 Verified (triggers + storage confirmed), DB-009 Fixed (020 applied + grant query + smoke test); DB-004 historical replay risk only, non-blocking |
 | 3 Auth/RLS | | | | | | |
-| 4 API inventory | | | | | | `api-route-inventory.md` |
+| 4 API inventory | Passed | 38 files / 64 handlers | — | — | — | `api-route-inventory.md` — source-derived full audit; 12 security observations (5M / 4L / 3I) |
 | 5 Security | | | | | | `security-findings-register.md` |
 | 6 Read-only runtime | | | | | | |
 | 7 CRUD/integrity | | | | | | |
