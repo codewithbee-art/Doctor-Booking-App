@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState, useMemo, useCallback } from "react";
+import { useEffect, useState, useMemo, useCallback, useRef } from "react";
 import { useRouter } from "next/navigation";
 import { useStaffProfile } from "@/lib/useStaffProfile";
 import AdminAccessDenied from "@/components/AdminAccessDenied";
@@ -38,7 +38,6 @@ interface Order {
   paid_at: string | null;
   created_at: string;
   updated_at: string;
-  receipt_token: string | null;
 }
 
 interface OrderItem {
@@ -143,6 +142,8 @@ export default function AdminOrdersPage() {
   const [orderItems, setOrderItems] = useState<OrderItem[]>([]);
   const [returningCount, setReturningCount] = useState(0);
   const [detailLoading, setDetailLoading] = useState(false);
+  const [selectedOrderDetail, setSelectedOrderDetail] = useState<{ receipt_token: string | null } | null>(null);
+  const orderDetailRequestIdRef = useRef<string | null>(null);
 
   // Status update
   const [updatingId, setUpdatingId] = useState<string | null>(null);
@@ -224,16 +225,22 @@ export default function AdminOrdersPage() {
 
   /* ---- View detail ---- */
   async function openDetail(order: Order) {
+    const targetId = order.id;
+    orderDetailRequestIdRef.current = targetId;
     setSelectedOrder(order);
+    setSelectedOrderDetail(null);
     setDetailLoading(true);
     setOrderItems([]);
     setReturningCount(0);
     try {
-      const res = await adminFetch(`/api/admin/orders/${order.id}`);
+      const res = await adminFetch(`/api/admin/orders/${targetId}`);
       const data = await res.json();
       if (data.success) {
         setOrderItems(data.items ?? []);
         setReturningCount(data.returning_customer_orders ?? 0);
+        if (orderDetailRequestIdRef.current === targetId) {
+          setSelectedOrderDetail(data.order ?? null);
+        }
       }
     } catch { /* ignore */ }
     setDetailLoading(false);
@@ -282,7 +289,7 @@ export default function AdminOrdersPage() {
       setCancelOrder(null);
       setCancelReason("");
       await fetchOrders();
-      if (selectedOrder?.id === cancelOrder.id) setSelectedOrder(null);
+      if (selectedOrder?.id === cancelOrder.id) { setSelectedOrder(null); setSelectedOrderDetail(null); orderDetailRequestIdRef.current = null; }
     } catch (err) {
       setCancelError(err instanceof Error ? err.message : "Failed to cancel order.");
     } finally {
@@ -575,7 +582,7 @@ export default function AdminOrdersPage() {
 
       {/* ============ Order Detail Modal ============ */}
       {selectedOrder && (
-        <div className="fixed inset-0 z-50 flex items-start justify-center bg-black/40 overflow-y-auto p-4" onClick={() => setSelectedOrder(null)}>
+        <div className="fixed inset-0 z-50 flex items-start justify-center bg-black/40 overflow-y-auto p-4" onClick={() => { setSelectedOrder(null); setSelectedOrderDetail(null); orderDetailRequestIdRef.current = null; }}>
           <div
             className="relative w-full max-w-3xl rounded-2xl bg-white shadow-xl my-8"
             onClick={(e) => e.stopPropagation()}
@@ -583,7 +590,7 @@ export default function AdminOrdersPage() {
             {/* Modal header */}
             <div className="flex items-center justify-between border-b border-border px-6 py-4">
               <h2 className="font-heading text-lg font-bold text-text-primary">Order {selectedOrder.order_number}</h2>
-              <button onClick={() => setSelectedOrder(null)} className="rounded-lg p-1 hover:bg-bg-light transition-colors" aria-label="Close">
+              <button onClick={() => { setSelectedOrder(null); setSelectedOrderDetail(null); orderDetailRequestIdRef.current = null; }} className="rounded-lg p-1 hover:bg-bg-light transition-colors" aria-label="Close">
                 <svg className="h-5 w-5" fill="none" stroke="currentColor" strokeWidth={2} viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" d="M6 18L18 6M6 6l12 12" /></svg>
               </button>
             </div>
@@ -742,9 +749,9 @@ export default function AdminOrdersPage() {
                 <div className="flex items-center justify-between mb-2">
                   <h3 className="font-body text-xs font-semibold text-text-secondary uppercase tracking-wide">Payment Details</h3>
                   <div className="flex items-center gap-2">
-                    {selectedOrder.receipt_token && (
+                    {selectedOrderDetail?.receipt_token && (
                       <a
-                        href={`/receipt?type=order&token=${selectedOrder.receipt_token}`}
+                        href={`/receipt?type=order&token=${selectedOrderDetail.receipt_token}`}
                         target="_blank"
                         rel="noopener noreferrer"
                         className="rounded-md bg-slate-100 px-2 py-1 font-body text-[10px] font-semibold text-primary hover:bg-slate-200 transition-colors"

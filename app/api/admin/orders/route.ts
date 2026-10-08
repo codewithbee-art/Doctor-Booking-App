@@ -63,7 +63,9 @@ export async function GET(request: NextRequest) {
 
     let query = supabaseAdmin
       .from("orders")
-      .select("*")
+      .select(
+        "id, order_number, customer_name, customer_phone, customer_email, fulfillment_method, delivery_address, delivery_notes, order_status, payment_preference, payment_status, subtotal, delivery_fee, total, has_consultation_items, consultation_reviewed, consultation_reviewed_at, consultation_review_note, notes, payment_reference, paid_amount, payment_note, paid_at, created_at, updated_at"
+      )
       .order("created_at", { ascending: false });
 
     if (status && VALID_ORDER_STATUSES.includes(status)) {

@@ -24,7 +24,9 @@ export async function GET(
 
     const { data: order, error: orderErr } = await supabaseAdmin
       .from("orders")
-      .select("*")
+      .select(
+        "id, order_number, customer_name, customer_phone, customer_email, fulfillment_method, delivery_address, delivery_notes, order_status, payment_preference, payment_status, subtotal, delivery_fee, total, has_consultation_items, consultation_reviewed, consultation_reviewed_at, consultation_review_note, notes, payment_reference, paid_amount, payment_note, paid_at, created_at, updated_at, receipt_token"
+      )
       .eq("id", id)
       .single();
 
@@ -34,7 +36,9 @@ export async function GET(
 
     const { data: items, error: itemsErr } = await supabaseAdmin
       .from("order_items")
-      .select("*")
+      .select(
+        "id, order_id, product_id, product_name_snapshot, quantity, unit_price, subtotal, requires_consultation_snapshot, allow_delivery_snapshot, allow_pickup_snapshot, created_at"
+      )
       .eq("order_id", id)
       .order("created_at", { ascending: true });
 

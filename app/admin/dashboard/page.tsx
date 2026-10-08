@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState, useMemo, useCallback } from "react";
+import { useEffect, useState, useMemo, useCallback, useRef } from "react";
 import { useRouter } from "next/navigation";
 import { useStaffProfile } from "@/lib/useStaffProfile";
 import AdminAccessDenied from "@/components/AdminAccessDenied";
@@ -48,7 +48,6 @@ interface Booking {
   payment_preference: string | null;
   payment_status: string | null;
   counselling_reason: string | null;
-  receipt_token: string | null;
   booking_reference: string | null;
   paid_amount: number | null;
   payment_reference: string | null;
@@ -124,6 +123,8 @@ export default function AdminDashboardPage() {
   const [updatingId, setUpdatingId] = useState<string | null>(null);
   const [updateError, setUpdateError] = useState<string | null>(null);
   const [selectedBooking, setSelectedBooking] = useState<Booking | null>(null);
+  const [selectedBookingDetail, setSelectedBookingDetail] = useState<{ receipt_token: string | null } | null>(null);
+  const bookingDetailForId = useRef<string | null>(null);
 
   const [restoreFailedIds, setRestoreFailedIds] = useState<Set<string>>(new Set());
   const [rescheduleBooking, setRescheduleBooking] = useState<Booking | null>(null);
@@ -368,6 +369,8 @@ export default function AdminDashboardPage() {
     setCancelCustomReason("");
     setCancelError(null);
     setSelectedBooking(null);
+    setSelectedBookingDetail(null);
+    bookingDetailForId.current = null;
   }, []);
 
   /* ---- Cancel with reason: submit ---- */
@@ -406,6 +409,8 @@ export default function AdminDashboardPage() {
     setCheckupError(null);
     setCheckupSuccess(null);
     setSelectedBooking(null);
+    setSelectedBookingDetail(null);
+    bookingDetailForId.current = null;
 
     // If a visit already exists for this booking, load it
     if (b.has_visit) {
@@ -654,7 +659,17 @@ export default function AdminDashboardPage() {
                         </td>
                         <td className="px-4 py-3">
                           <button
-                            onClick={() => { setSelectedBooking(b); setPaymentEditOpen(false); setPaymentError(null); }}
+                            onClick={() => {
+                              bookingDetailForId.current = b.id;
+                              setSelectedBooking(b);
+                              setSelectedBookingDetail(null);
+                              setPaymentEditOpen(false);
+                              setPaymentError(null);
+                              adminFetch(`/api/bookings/${b.id}`)
+                                .then((r) => r.json())
+                                .then((d) => { if (d.success && d.booking && bookingDetailForId.current === b.id) setSelectedBookingDetail({ receipt_token: d.booking.receipt_token ?? null }); })
+                                .catch(() => {});
+                            }}
                             className="rounded-md bg-primary/10 border border-primary/30 px-3 py-1.5 font-body text-xs font-semibold text-primary hover:bg-primary/20 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
                           >
                             View
@@ -831,7 +846,7 @@ export default function AdminDashboardPage() {
       {selectedBooking && (
         <div
           className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4"
-          onClick={() => setSelectedBooking(null)}
+          onClick={() => { setSelectedBooking(null); setSelectedBookingDetail(null); bookingDetailForId.current = null; }}
           role="dialog"
           aria-modal="true"
           aria-label="Booking details"
@@ -843,7 +858,7 @@ export default function AdminDashboardPage() {
             <div className="flex items-center justify-between mb-4">
               <h2 className="font-heading text-lg font-bold text-text-primary">Booking Details</h2>
               <button
-                onClick={() => setSelectedBooking(null)}
+                onClick={() => { setSelectedBooking(null); setSelectedBookingDetail(null); bookingDetailForId.current = null; }}
                 aria-label="Close details"
                 className="rounded-lg p-1 text-text-secondary hover:bg-bg-light transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
               >
@@ -1036,7 +1051,7 @@ export default function AdminDashboardPage() {
                 {selectedBooking.status === "pending" && hasPermission("bookings") && (
                   <>
                     <button
-                      onClick={() => { updateStatus(selectedBooking.id, "confirmed"); setSelectedBooking(null); }}
+                      onClick={() => { updateStatus(selectedBooking.id, "confirmed"); setSelectedBooking(null); setSelectedBookingDetail(null); bookingDetailForId.current = null; }}
                       disabled={updatingId !== null}
                       className="rounded-lg bg-green-50 border border-green-300 px-4 py-2 font-body text-sm font-semibold text-green-700 hover:bg-green-100 transition-colors disabled:opacity-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-green-500"
                     >
@@ -1050,7 +1065,7 @@ export default function AdminDashboardPage() {
                       Cancel
                     </button>
                     <button
-                      onClick={() => { setSelectedBooking(null); openReschedule(selectedBooking); }}
+                      onClick={() => { setSelectedBooking(null); setSelectedBookingDetail(null); bookingDetailForId.current = null; openReschedule(selectedBooking); }}
                       disabled={updatingId !== null}
                       className="rounded-lg bg-blue-50 border border-blue-300 px-4 py-2 font-body text-sm font-semibold text-blue-700 hover:bg-blue-100 transition-colors disabled:opacity-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500"
                     >
@@ -1073,7 +1088,7 @@ export default function AdminDashboardPage() {
                     {hasPermission("bookings") && (
                       <>
                         <button
-                          onClick={() => { setSelectedBooking(null); openReschedule(selectedBooking); }}
+                          onClick={() => { setSelectedBooking(null); setSelectedBookingDetail(null); bookingDetailForId.current = null; openReschedule(selectedBooking); }}
                           disabled={updatingId !== null}
                           className="rounded-lg bg-blue-50 border border-blue-300 px-4 py-2 font-body text-sm font-semibold text-blue-700 hover:bg-blue-100 transition-colors disabled:opacity-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500"
                         >
@@ -1102,9 +1117,9 @@ export default function AdminDashboardPage() {
                 )}
 
                 {/* View Receipt */}
-                {selectedBooking.receipt_token && (
+                {selectedBookingDetail?.receipt_token && (
                   <a
-                    href={`/receipt?type=booking&token=${selectedBooking.receipt_token}`}
+                    href={`/receipt?type=booking&token=${selectedBookingDetail.receipt_token}`}
                     target="_blank"
                     rel="noopener noreferrer"
                     className="rounded-lg bg-slate-100 border border-slate-200 px-4 py-2 font-body text-sm font-semibold text-primary hover:bg-slate-200 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
@@ -1127,7 +1142,7 @@ export default function AdminDashboardPage() {
                 {selectedBooking.status === "cancelled" && hasPermission("bookings") && (
                   <>
                     <button
-                      onClick={() => { updateStatus(selectedBooking.id, "pending"); setSelectedBooking(null); }}
+                      onClick={() => { updateStatus(selectedBooking.id, "pending"); setSelectedBooking(null); setSelectedBookingDetail(null); bookingDetailForId.current = null; }}
                       disabled={updatingId !== null}
                       className="rounded-lg bg-amber-50 border border-amber-300 px-4 py-2 font-body text-sm font-semibold text-amber-700 hover:bg-amber-100 transition-colors disabled:opacity-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-500"
                     >
@@ -1135,7 +1150,7 @@ export default function AdminDashboardPage() {
                     </button>
                     {restoreFailedIds.has(selectedBooking.id) && (
                       <button
-                        onClick={() => { setSelectedBooking(null); openReschedule(selectedBooking); }}
+                        onClick={() => { setSelectedBooking(null); setSelectedBookingDetail(null); bookingDetailForId.current = null; openReschedule(selectedBooking); }}
                         disabled={updatingId !== null}
                         className="rounded-lg bg-blue-50 border border-blue-300 px-4 py-2 font-body text-sm font-semibold text-blue-700 hover:bg-blue-100 transition-colors disabled:opacity-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500"
                       >
@@ -1156,7 +1171,7 @@ export default function AdminDashboardPage() {
                 )}
 
                 <button
-                  onClick={() => setSelectedBooking(null)}
+                  onClick={() => { setSelectedBooking(null); setSelectedBookingDetail(null); bookingDetailForId.current = null; }}
                   className="rounded-lg border border-border bg-white px-4 py-2 font-body text-sm font-semibold text-text-primary hover:bg-bg-light transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
                 >
                   Close
