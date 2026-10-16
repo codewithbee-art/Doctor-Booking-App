@@ -86,7 +86,7 @@ Use the Ayurveda doshas chart image in the `/ayurveda` page after the section:
 Image path:
 
 ```txt
-/public/images/ayurveda/doshas-chart.png
+/public/Images/ayurveda/doshas-chart.png
 
 
 The Science of Balance: From Elements to Energy

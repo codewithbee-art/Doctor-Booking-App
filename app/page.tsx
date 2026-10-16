@@ -124,7 +124,7 @@ export default function HomePage() {
                 {/* Subtle glow behind card */}
                 <div className="absolute -inset-4 rounded-3xl bg-sky-100/40 blur-xl" aria-hidden="true" />
                 <Image
-                  src="/images/HeroImage.jpeg"
+                  src="/Images/HeroImage.jpeg"
                   alt="Dr. Bishnu Acharya"
                   width={380}
                   height={475}
@@ -211,7 +211,7 @@ export default function HomePage() {
           <div className="grid grid-cols-1 gap-12 md:grid-cols-2">
             <div className="flex items-center justify-center">
               <Image
-                src="/images/AboutImage.jpeg"
+                src="/Images/AboutImage.jpeg"
                 alt="Dr. Bishnu Acharya consulting with a patient"
                 width={600}
                 height={600}
@@ -294,7 +294,7 @@ export default function HomePage() {
             <div className="order-1 md:order-2 flex items-center justify-center">
               <div className="relative">
                 <Image
-                  src="/images/ayurveda/doshas-chart2.png"
+                  src="/Images/ayurveda/doshas-chart2.png"
                   alt="Ayurveda five elements and three doshas chart"
                   width={400}
                   height={400}

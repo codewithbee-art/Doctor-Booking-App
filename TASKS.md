@@ -299,7 +299,7 @@
 ### Phase 6F: Ayurveda Education Page
 
 - [x] Create CONTENT_AYURVEDA.md with final Ayurveda education content
-- [x] Add Ayurveda image to `/public/images/ayurveda/doshas-chart.png`
+- [x] Add Ayurveda image to `/public/Images/ayurveda/doshas-chart.png`
 - [x] Add homepage preview section: Understanding Ayurveda
 - [x] Place Ayurveda homepage preview after About and before Services
 - [x] Create public `/ayurveda` page

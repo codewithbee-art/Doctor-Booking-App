@@ -202,7 +202,7 @@ export default function AyurvedaPage() {
           <div className="mb-12 flex justify-center">
             <div className="relative max-w-lg">
               <Image
-                src="/images/ayurveda/doshas-chart.png"
+                src="/Images/ayurveda/doshas-chart.png"
                 alt="Ayurveda five elements and three doshas chart"
                 width={500}
                 height={500}
