@@ -152,13 +152,15 @@ export async function PATCH(
       if (isSpecialist && isWalkIn) {
         // Walk-in specialist bookings skip slot conflict check — restore directly to confirmed
       } else if (isSpecialist) {
-        // For online specialist bookings: check if another booking occupies that slot
+        // For online specialist bookings: check if another online booking occupies that slot.
+        // Walk-ins are not reserved slots and must not block restoring a scheduled booking.
         const normalizedTime = existing.appointment_time.slice(0, 5);
         const { data: conflictingBookings } = await supabaseAdmin
           .from("bookings")
           .select("id, appointment_time")
           .eq("specialist_id", existing.specialist_id)
           .eq("appointment_date_ad", existing.appointment_date_ad)
+          .eq("booking_source", "online")
           .neq("status", "cancelled")
           .neq("id", id);
 
@@ -348,7 +350,7 @@ export async function PUT(
     // Fetch existing booking
     const { data: existing, error: findError } = await supabaseAdmin
       .from("bookings")
-      .select("id, status, appointment_date_ad, appointment_time, booking_type, specialist_id")
+      .select("id, status, appointment_date_ad, appointment_time, booking_type, specialist_id, booking_source")
       .eq("id", id)
       .single();
 
@@ -379,30 +381,35 @@ export async function PUT(
       // Normalize time to HH:mm:ss for DB storage
       const normalizedNewTime = appointment_time.length === 5 ? `${appointment_time}:00` : appointment_time;
       const normalizedNewTimeShort = appointment_time.slice(0, 5);
+      const isWalkIn = existing.booking_source === "walk_in";
 
-      // Check that the new time doesn't conflict with another specialist booking
-      const sameSlot =
-        existing.appointment_date_ad === appointment_date_ad &&
-        existing.appointment_time.slice(0, 5) === normalizedNewTimeShort;
+      // Walk-ins are not reserved time slots — no conflict check needed.
+      // Only online (scheduled) bookings must check for time-slot conflicts.
+      if (!isWalkIn) {
+        const sameSlot =
+          existing.appointment_date_ad === appointment_date_ad &&
+          existing.appointment_time.slice(0, 5) === normalizedNewTimeShort;
 
-      if (!sameSlot) {
-        const { data: conflicting } = await supabaseAdmin
-          .from("bookings")
-          .select("id, appointment_time")
-          .eq("specialist_id", existing.specialist_id)
-          .eq("appointment_date_ad", appointment_date_ad)
-          .neq("status", "cancelled")
-          .neq("id", id);
+        if (!sameSlot) {
+          const { data: conflicting } = await supabaseAdmin
+            .from("bookings")
+            .select("id, appointment_time")
+            .eq("specialist_id", existing.specialist_id)
+            .eq("appointment_date_ad", appointment_date_ad)
+            .eq("booking_source", "online")
+            .neq("status", "cancelled")
+            .neq("id", id);
 
-        const hasConflict = (conflicting ?? []).some(
-          (b) => b.appointment_time.slice(0, 5) === normalizedNewTimeShort
-        );
-
-        if (hasConflict) {
-          return NextResponse.json(
-            { success: false, error: "This specialist time slot is already booked." },
-            { status: 409 }
+          const hasConflict = (conflicting ?? []).some(
+            (b) => b.appointment_time.slice(0, 5) === normalizedNewTimeShort
           );
+
+          if (hasConflict) {
+            return NextResponse.json(
+              { success: false, error: "This specialist time slot is already booked." },
+              { status: 409 }
+            );
+          }
         }
       }
 

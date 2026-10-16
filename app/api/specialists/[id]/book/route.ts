@@ -114,12 +114,18 @@ export async function POST(
     // ---- Check slot not already booked ----
     const { data: existingBookings } = await supabaseAdmin
       .from("bookings")
-      .select("id, appointment_time")
+      .select("id, appointment_time, booking_source")
       .eq("specialist_id", specialistId)
       .eq("appointment_date_ad", specialist.visit_date_ad)
       .neq("status", "cancelled");
 
-    const bookedTimes = new Set((existingBookings ?? []).map((b) => normalizeTime(b.appointment_time)));
+    // Only online (scheduled) bookings occupy reserved time slots.
+    // Walk-ins are recorded arrival times and must not block public slots.
+    const bookedTimes = new Set(
+      (existingBookings ?? [])
+        .filter((b) => b.booking_source === "online")
+        .map((b) => normalizeTime(b.appointment_time))
+    );
 
     if (bookedTimes.has(selectedTime)) {
       return NextResponse.json(
@@ -129,6 +135,7 @@ export async function POST(
     }
 
     // ---- Check max_patients ----
+    // All non-cancelled bookings (online + walk-in) count toward total day capacity.
     if (specialist.max_patients != null && (existingBookings ?? []).length >= specialist.max_patients) {
       return NextResponse.json(
         { success: false, error: "This specialist has reached the maximum number of patients for this visit." },

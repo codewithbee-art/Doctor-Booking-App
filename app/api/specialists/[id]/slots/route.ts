@@ -54,13 +54,21 @@ export async function GET(
     // Get existing non-cancelled bookings for this specialist on the visit date
     const { data: bookings } = await supabaseAdmin
       .from("bookings")
-      .select("appointment_time")
+      .select("appointment_time, booking_source")
       .eq("specialist_id", id)
       .eq("appointment_date_ad", specialist.visit_date_ad)
       .neq("status", "cancelled");
 
-    const bookedTimes = new Set((bookings ?? []).map((b) => normalizeTime(b.appointment_time)));
-    const totalBooked = bookedTimes.size;
+    // Only online (scheduled) bookings occupy reserved time slots.
+    // Walk-ins are recorded arrival times and must not block public slots.
+    const bookedTimes = new Set(
+      (bookings ?? [])
+        .filter((b) => b.booking_source === "online")
+        .map((b) => normalizeTime(b.appointment_time))
+    );
+
+    // All non-cancelled bookings (online + walk-in) count toward total day capacity.
+    const totalBooked = (bookings ?? []).length;
 
     // Check max_patients capacity
     const maxReached = specialist.max_patients != null && totalBooked >= specialist.max_patients;

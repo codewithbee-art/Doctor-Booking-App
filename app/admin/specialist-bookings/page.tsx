@@ -363,10 +363,14 @@ export default function AdminSpecialistBookingsPage() {
       group.specialist.available_to,
       group.specialist.slot_duration_minutes || 30
     );
+    // Walk-ins are not reserved time slots — all times are available when rescheduling one.
+    // Online (scheduled) bookings block only other online bookings from the same slot.
     const bookedTimes = new Set(
-      group.bookings
-        .filter((b) => b.id !== booking.id && b.status !== "cancelled")
-        .map((b) => b.appointment_time.slice(0, 5))
+      booking.booking_source === "walk_in"
+        ? []
+        : group.bookings
+            .filter((b) => b.id !== booking.id && b.status !== "cancelled" && b.booking_source !== "walk_in")
+            .map((b) => b.appointment_time.slice(0, 5))
     );
     return allSlots.filter((s) => !bookedTimes.has(s));
   };
