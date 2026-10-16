@@ -44,6 +44,7 @@ interface SpecialistBooking {
   has_visit: boolean;
   booking_source: string | null;
   booking_reference: string | null;
+  created_at: string;
 }
 
 interface BookingDetail extends SpecialistBooking {
@@ -715,6 +716,7 @@ export default function AdminSpecialistBookingsPage() {
       has_visit: walkInVisitCreated,
       booking_source: "walk_in",
       booking_reference: null,
+      created_at: new Date().toISOString(),
     };
 
     // Close walk-in modal and open checkup
@@ -936,7 +938,10 @@ export default function AdminSpecialistBookingsPage() {
                 {/* Bookings List — separated by source */}
                 {(() => {
                   const onlineBookings = group.bookings.filter((b) => b.booking_source !== "walk_in");
-                  const walkInBookings = group.bookings.filter((b) => b.booking_source === "walk_in");
+                  // Walk-ins display FIFO: oldest created_at first, newest last.
+                  const walkInBookings = group.bookings
+                    .filter((b) => b.booking_source === "walk_in")
+                    .sort((a, b) => a.created_at.localeCompare(b.created_at));
                   if (onlineBookings.length === 0 && walkInBookings.length === 0) {
                     return (
                       <div className="p-4 text-center">

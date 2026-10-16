@@ -89,7 +89,7 @@ export async function GET(request: NextRequest) {
     // individual booking or checkup endpoints when a record is opened.
     let bookingsQuery = supabaseAdmin
       .from("bookings")
-      .select("id, patient_id, patient_name, patient_phone, appointment_date_bs, appointment_date_ad, appointment_time, booking_type, specialist_id, status, booking_source, booking_reference")
+      .select("id, patient_id, patient_name, patient_phone, appointment_date_bs, appointment_date_ad, appointment_time, booking_type, specialist_id, status, booking_source, booking_reference, created_at")
       .eq("booking_type", "specialist")
       .in("specialist_id", specialistIds)
       .order("appointment_time", { ascending: true });
