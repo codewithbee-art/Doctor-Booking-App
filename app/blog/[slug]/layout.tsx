@@ -3,11 +3,12 @@ import { supabaseAdmin } from "@/lib/supabaseAdmin";
 import { buildMetadata, DEFAULT_DESCRIPTION } from "@/lib/seo";
 
 interface Props {
-  params: { slug: string };
+  params: Promise<{ slug: string }>;
   children: React.ReactNode;
 }
 
-export async function generateMetadata({ params }: Props): Promise<Metadata> {
+export async function generateMetadata(props: Props): Promise<Metadata> {
+  const params = await props.params;
   const { slug } = params;
 
   const { data: post } = await supabaseAdmin

@@ -24,10 +24,8 @@ interface SpecialistBookingBody {
  * Validates slot availability against existing non-cancelled bookings.
  * Reuses patient creation/linking logic from the regular booking API.
  */
-export async function POST(
-  request: NextRequest,
-  { params }: { params: { id: string } }
-) {
+export async function POST(request: NextRequest, props: { params: Promise<{ id: string }> }) {
+  const params = await props.params;
   let body: SpecialistBookingBody;
   try {
     body = await request.json();

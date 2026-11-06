@@ -9,10 +9,8 @@ export const dynamic = "force-dynamic";
 /*  Fetch single order with its items                                  */
 /* ------------------------------------------------------------------ */
 
-export async function GET(
-  _request: NextRequest,
-  { params }: { params: { id: string } }
-) {
+export async function GET(_request: NextRequest, props: { params: Promise<{ id: string }> }) {
+  const params = await props.params;
   const auth = await verifyAdmin(_request, { requiredPermission: "orders" });
   if (auth instanceof NextResponse) return auth;
 

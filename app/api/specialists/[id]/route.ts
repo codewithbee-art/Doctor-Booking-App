@@ -11,10 +11,8 @@ export const dynamic = "force-dynamic";
  * slot_duration_minutes, max_patients, display_order, is_active,
  * created_at, updated_at) are intentionally excluded.
  */
-export async function GET(
-  _request: NextRequest,
-  { params }: { params: { id: string } }
-) {
+export async function GET(_request: NextRequest, props: { params: Promise<{ id: string }> }) {
+  const params = await props.params;
   try {
     const { id } = params;
 

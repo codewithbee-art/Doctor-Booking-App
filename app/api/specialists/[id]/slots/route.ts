@@ -10,10 +10,8 @@ export const dynamic = "force-dynamic";
  * Slots are generated from available_from, available_to, and slot_duration_minutes.
  * Already-booked slots (non-cancelled bookings) are marked as unavailable.
  */
-export async function GET(
-  _request: NextRequest,
-  { params }: { params: { id: string } }
-) {
+export async function GET(_request: NextRequest, props: { params: Promise<{ id: string }> }) {
+  const params = await props.params;
   try {
     const { id } = params;
 

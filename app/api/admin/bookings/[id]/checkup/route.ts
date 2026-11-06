@@ -8,10 +8,8 @@ import { adToBS, BS_MONTHS } from "@/lib/dateConvert";
  *
  * Returns the existing visit linked to this booking, or null.
  */
-export async function GET(
-  _request: NextRequest,
-  { params }: { params: { id: string } }
-) {
+export async function GET(_request: NextRequest, props: { params: Promise<{ id: string }> }) {
+  const params = await props.params;
   const auth = await verifyAdmin(_request, { requiredPermission: "bookings" });
   if (auth instanceof NextResponse) return auth;
 
@@ -63,10 +61,8 @@ export async function GET(
  *   doctor_name_snapshot   (optional, text — doctor name at time of visit)
  *   complete_booking       (optional, boolean — if true, marks booking as completed)
  */
-export async function POST(
-  request: NextRequest,
-  { params }: { params: { id: string } }
-) {
+export async function POST(request: NextRequest, props: { params: Promise<{ id: string }> }) {
+  const params = await props.params;
   const auth = await verifyAdmin(request, { requiredPermission: "bookings" });
   if (auth instanceof NextResponse) return auth;
   const { id: bookingId } = params;
