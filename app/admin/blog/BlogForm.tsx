@@ -3,6 +3,7 @@
 import { useState, useEffect, useCallback } from "react";
 import { useRouter } from "next/navigation";
 import { adminFetch } from "@/lib/adminFetch";
+import MarkdownContent from "@/components/MarkdownContent";
 
 /* ------------------------------------------------------------------ */
 /*  Types                                                              */
@@ -58,38 +59,6 @@ const CATEGORIES = [
   { value: "clinic_news", label: "Clinic News" },
   { value: "specialist_advice", label: "Specialist Advice" },
 ];
-
-function renderMarkdownPreview(md: string): string {
-  let html = md
-    // headings
-    .replace(/^######\s+(.+)$/gm, "<h6 class='text-sm font-bold mt-4 mb-1'>$1</h6>")
-    .replace(/^#####\s+(.+)$/gm, "<h5 class='text-sm font-bold mt-4 mb-1'>$1</h5>")
-    .replace(/^####\s+(.+)$/gm, "<h4 class='text-base font-bold mt-4 mb-1'>$1</h4>")
-    .replace(/^###\s+(.+)$/gm, "<h3 class='text-lg font-bold mt-5 mb-2'>$1</h3>")
-    .replace(/^##\s+(.+)$/gm, "<h2 class='text-xl font-bold mt-6 mb-2'>$1</h2>")
-    .replace(/^#\s+(.+)$/gm, "<h1 class='text-2xl font-bold mt-6 mb-3'>$1</h1>")
-    // blockquotes
-    .replace(/^>\s+(.+)$/gm, "<blockquote class='border-l-4 border-primary/30 pl-4 italic text-text-secondary my-3'>$1</blockquote>")
-    // bold + italic
-    .replace(/\*\*\*(.+?)\*\*\*/g, "<strong><em>$1</em></strong>")
-    .replace(/\*\*(.+?)\*\*/g, "<strong>$1</strong>")
-    .replace(/\*(.+?)\*/g, "<em>$1</em>")
-    // links
-    .replace(/\[([^\]]+)\]\(([^)]+)\)/g, "<a href='$2' class='text-primary underline' target='_blank' rel='noopener noreferrer'>$1</a>")
-    // unordered lists
-    .replace(/^[-*]\s+(.+)$/gm, "<li class='ml-5 list-disc'>$1</li>")
-    // ordered lists
-    .replace(/^\d+\.\s+(.+)$/gm, "<li class='ml-5 list-decimal'>$1</li>")
-    // paragraphs
-    .replace(/\n\n/g, "</p><p class='my-2'>")
-    .replace(/\n/g, "<br/>");
-
-  html = "<p class='my-2'>" + html + "</p>";
-  // clean up empty paragraphs
-  html = html.replace(/<p class='my-2'>\s*<\/p>/g, "");
-
-  return html;
-}
 
 /* ------------------------------------------------------------------ */
 /*  Component                                                          */
@@ -525,7 +494,7 @@ export default function BlogForm({ initialData, isEdit }: BlogFormProps) {
         ) : (
           <div className="rounded-lg border border-border bg-white px-6 py-4 min-h-[300px] font-body text-sm text-text-primary prose-sm">
             {content ? (
-              <div dangerouslySetInnerHTML={{ __html: renderMarkdownPreview(content) }} />
+              <MarkdownContent content={content} variant="preview" />
             ) : (
               <p className="text-text-secondary italic">Nothing to preview.</p>
             )}

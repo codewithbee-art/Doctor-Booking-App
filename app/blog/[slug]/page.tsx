@@ -5,58 +5,10 @@ import { useParams, notFound } from "next/navigation";
 import Link from "next/link";
 import type { BlogPost } from "@/types/database";
 import BlogCard, { BlogCardPost } from "@/components/BlogCard";
+import MarkdownContent from "@/components/MarkdownContent";
 
 const DEFAULT_DISCLAIMER =
   "The information provided in this article is for general informational purposes only and should not be considered as medical advice. Always consult with a qualified healthcare professional before making any medical decisions.";
-
-/* ------------------------------------------------------------------ */
-/*  Markdown renderer (lightweight, no external dependency)             */
-/* ------------------------------------------------------------------ */
-function renderMarkdown(md: string): string {
-  let html = md
-    .replace(/^######\s+(.+)$/gm, '<h6 class="text-base font-bold mt-6 mb-2 text-text-primary">$1</h6>')
-    .replace(/^#####\s+(.+)$/gm, '<h5 class="text-base font-bold mt-6 mb-2 text-text-primary">$1</h5>')
-    .replace(/^####\s+(.+)$/gm, '<h4 class="text-lg font-bold mt-6 mb-2 text-text-primary">$1</h4>')
-    .replace(/^###\s+(.+)$/gm, '<h3 class="text-xl font-bold mt-8 mb-3 text-text-primary">$1</h3>')
-    .replace(/^##\s+(.+)$/gm, '<h2 class="text-2xl font-bold mt-10 mb-4 text-text-primary">$1</h2>')
-    .replace(/^#\s+(.+)$/gm, '<h1 class="text-3xl font-bold mt-10 mb-4 text-text-primary">$1</h1>')
-    .replace(/\*\*\*(.+?)\*\*\*/g, "<strong><em>$1</em></strong>")
-    .replace(/\*\*(.+?)\*\*/g, "<strong>$1</strong>")
-    .replace(/\*(.+?)\*/g, "<em>$1</em>")
-    .replace(/\[([^\]]+)\]\(([^)]+)\)/g, '<a href="$2" class="text-primary underline underline-offset-2 hover:text-secondary transition-colors" target="_blank" rel="noopener noreferrer">$1</a>')
-    .replace(/^>\s+(.+)$/gm, '<blockquote class="border-l-4 border-primary/30 pl-4 py-1 my-4 text-text-secondary italic">$1</blockquote>');
-
-  const lines = html.split("\n");
-  const result: string[] = [];
-  let inUl = false;
-  let inOl = false;
-
-  for (const line of lines) {
-    const ulMatch = line.match(/^[-*]\s+(.+)$/);
-    const olMatch = line.match(/^\d+\.\s+(.+)$/);
-
-    if (ulMatch) {
-      if (!inUl) { result.push('<ul class="list-disc pl-6 my-4 space-y-1">'); inUl = true; }
-      result.push(`<li class="font-body text-base text-text-primary leading-relaxed">${ulMatch[1]}</li>`);
-    } else if (olMatch) {
-      if (!inOl) { result.push('<ol class="list-decimal pl-6 my-4 space-y-1">'); inOl = true; }
-      result.push(`<li class="font-body text-base text-text-primary leading-relaxed">${olMatch[1]}</li>`);
-    } else {
-      if (inUl) { result.push("</ul>"); inUl = false; }
-      if (inOl) { result.push("</ol>"); inOl = false; }
-      const trimmed = line.trim();
-      if (trimmed && !trimmed.startsWith("<")) {
-        result.push(`<p class="font-body text-base text-text-primary leading-relaxed my-3">${trimmed}</p>`);
-      } else {
-        result.push(line);
-      }
-    }
-  }
-  if (inUl) result.push("</ul>");
-  if (inOl) result.push("</ol>");
-
-  return result.join("\n");
-}
 
 /* ------------------------------------------------------------------ */
 /*  Helpers                                                             */
@@ -353,10 +305,9 @@ export default function BlogDetailPage() {
             )}
 
             {/* Rendered content */}
-            <div
-              className="prose-custom"
-              dangerouslySetInnerHTML={{ __html: renderMarkdown(post.content) }}
-            />
+            <div className="prose-custom">
+              <MarkdownContent content={post.content} variant="article" />
+            </div>
 
             {/* Tags */}
             {tags.length > 0 && (
