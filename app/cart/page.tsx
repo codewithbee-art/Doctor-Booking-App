@@ -575,6 +575,9 @@ export default function CartPage() {
             <div className="rounded-xl border border-slate-200 bg-white p-5">
               <h2 className="font-heading text-lg font-bold text-text-primary mb-3">Additional Notes</h2>
               <textarea
+                id="order-notes"
+                name="order-notes"
+                autoComplete="off"
                 rows={2}
                 value={notes}
                 onChange={(e) => setNotes(e.target.value)}

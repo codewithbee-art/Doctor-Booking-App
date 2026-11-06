@@ -65,7 +65,7 @@ export default function RootLayout({
   children: React.ReactNode;
 }) {
   return (
-    <html lang="en" className={`${playfair.variable} ${sourceSans.variable}`}>
+    <html lang="en" className={`${playfair.variable} ${sourceSans.variable}`} data-scroll-behavior="smooth">
       <body className="flex min-h-screen flex-col">
         <CartProvider>
           <PublicShell>{children}</PublicShell>
