@@ -304,7 +304,7 @@ export default function HomePage() {
                 </Link>
 
                 <a
-                  href="https://drbishnuacharya.com"
+                  href="https://prakriti.drbishnuacharya.com"
                   target="_blank"
                   rel="noopener noreferrer"
                   className="inline-flex w-full items-center justify-center gap-2 rounded-lg border-2 border-primary bg-white px-6 py-3 font-body text-base font-semibold text-primary shadow-sm transition hover:bg-primary hover:text-white"
