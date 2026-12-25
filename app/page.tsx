@@ -273,37 +273,73 @@ export default function HomePage() {
                 The Science of Life
               </h2>
               <p className="mb-4 font-body text-base text-text-secondary leading-relaxed">
-                Ayurveda teaches that health is harmony between mind, body, and spirit. 
-                It looks beyond symptoms to understand the root cause of imbalance, treating 
+                Ayurveda teaches that health is harmony between mind, body, and spirit.
+                It looks beyond symptoms to understand the root cause of imbalance, treating
                 each person as a unique individual.
               </p>
               <p className="mb-6 font-body text-base text-text-secondary leading-relaxed">
-                Discover your natural constitution (Prakriti) and learn how the five elements 
+                Discover your natural constitution (Prakriti) and learn how the five elements
                 and three Doshas—Vata, Pitta, and Kapha—shape your health and wellbeing.
               </p>
-              <Link
-                href="/ayurveda"
-                className="inline-flex items-center gap-2 rounded-lg bg-primary px-6 py-3 font-body text-base font-semibold text-white hover:bg-secondary transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2"
-              >
-                Learn About Ayurveda
-                <svg className="h-4 w-4" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true">
-                  <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 5l7 7-7 7" />
-                </svg>
-              </Link>
+              <div className="mt-6 grid max-w-xl grid-cols-1 gap-4 sm:grid-cols-2">
+                <Link
+                  href="/ayurveda"
+                  className="inline-flex w-full items-center justify-center gap-2 rounded-lg border-2 border-primary bg-primary px-6 py-3 font-body text-base font-semibold text-white shadow-sm transition hover:opacity-90"
+                >
+                  Learn About Ayurveda
+                  <svg
+                    className="h-4 w-4"
+                    fill="none"
+                    stroke="currentColor"
+                    viewBox="0 0 24 24"
+                    aria-hidden="true"
+                  >
+                    <path
+                      strokeLinecap="round"
+                      strokeLinejoin="round"
+                      strokeWidth={2}
+                      d="M9 5l7 7-7 7"
+                    />
+                  </svg>
+                </Link>
+
+                <a
+                  href="https://drbishnuacharya.com"
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="inline-flex w-full items-center justify-center gap-2 rounded-lg border-2 border-primary bg-white px-6 py-3 font-body text-base font-semibold text-primary shadow-sm transition hover:bg-primary hover:text-white"
+                >
+                  <svg
+                    xmlns="http://w3.org"
+                    viewBox="0 0 24 24"
+                    fill="none"
+                    stroke="currentColor"
+                    strokeWidth="2"
+                    strokeLinecap="round"
+                    strokeLinejoin="round"
+                    className="h-4 w-4"
+                  >
+                    <path d="M11 20A7 7 0 0 1 9.8 6.1C15.5 5 17 4.48 19 2c1 2 2 4.18 2 8 0 5.5-4.78 10-10 10Z" />
+                    <path d="M2 21c0-3 1.85-5.36 5.08-6C9.5 14.52 12 13 13 12" />
+                  </svg>
+                  Take Free Prakriti Test
+                </a>
+              </div>
             </div>
-            <div className="order-1 md:order-2 flex items-center justify-center">
-              <div className="relative">
-                <Image
-                  src="/Images/ayurveda/doshas-chart2.png"
-                  alt="Ayurveda five elements and three doshas chart"
-                  width={400}
-                  height={400}
-                  className="rounded-2xl object-contain shadow-lg"
-                />
+            
+              <div className="order-1 md:order-2 flex items-center justify-center">
+                <div className="relative">
+                  <Image
+                    src="/Images/ayurveda/doshas-chart2.png"
+                    alt="Ayurveda five elements and three doshas chart"
+                    width={400}
+                    height={400}
+                    className="rounded-2xl object-contain shadow-lg"
+                  />
+                </div>
               </div>
             </div>
           </div>
-        </div>
       </section>
 
       {/* Services Section */}
@@ -510,6 +546,42 @@ export default function HomePage() {
           </div>
         </div>
       </section>
+
+      {/* Simulation */}
+      {/* Clinic Consultation Simulator Banner */}
+      <section className="border-t border-gray-100 bg-gray-50 px-4 py-12 md:py-16">
+        <div className="mx-auto max-w-4xl text-center">
+          <h2 className="mb-3 text-2xl font-bold text-gray-900 md:text-3xl">
+            Interactive Clinic Consultation Simulator
+          </h2>
+          <p className="mx-auto mb-6 max-w-2xl text-base text-gray-600 md:text-lg">
+            Practice real-world clinical decision-making across 450+ bilingual patient cases in English and Nepali.
+          </p>
+          <a
+            href="https://clinic.drbishnuacharya.com"
+            target="_blank"
+            rel="noopener noreferrer"
+            className="inline-flex items-center gap-2.5 rounded-lg bg-primary px-6 py-3.5 text-base font-semibold text-white shadow-sm transition hover:opacity-90"
+          >
+            <svg
+              xmlns="http://w3.org"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="2"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+              className="h-5 w-5"
+            >
+              <path d="M4.8 2.3A.3.3 0 1 0 5 2H4a2 2 0 0 0-2 2v5a6 6 0 0 0 6 6v0a6 6 0 0 0 6-6V4a2 2 0 0 0-2-2h-1a.2.2 0 1 0 .3.3" />
+              <path d="M8 15v1a6 6 0 0 0 6 6v0a6 6 0 0 0 6-6v-4" />
+              <circle cx="20" cy="10" r="2" />
+            </svg>
+            Launch Clinic Consultation Simulator
+          </a>
+        </div>
+      </section>
+
 
       {/* CTA Banner */}
       <section className="bg-primary px-4 py-16 md:py-24">

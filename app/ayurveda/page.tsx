@@ -116,7 +116,7 @@ export default function AyurvedaPage() {
           {/* Dark blue overlay for text readability */}
           <div className="absolute inset-0 bg-gradient-to-b from-primary/85 via-primary/75 to-primary/85"></div>
         </div>
-        
+
         {/* Content */}
         <div className="relative z-10 mx-auto max-w-4xl text-center">
           <span className="mb-4 inline-block rounded-full bg-white/10 px-4 py-1 font-body text-sm font-semibold uppercase tracking-wider text-white backdrop-blur-sm">
@@ -445,7 +445,33 @@ export default function AyurvedaPage() {
             </p>
           </div>
         </div>
+        <div className="mx-auto max-w-3xl px-4 py-10 text-center">
+          <a
+            href="https://prakriti.drbishnuacharya.com"
+            target="_blank"
+            rel="noopener noreferrer"
+            className="inline-flex w-full items-center justify-center gap-2 rounded-lg bg-primary px-8 py-3.5 font-body text-base font-semibold text-white shadow-sm transition hover:opacity-90 sm:w-auto"
+          >
+            <svg
+              xmlns="http://w3.org"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="2"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+              className="h-5 w-5"
+            >
+              <path d="M11 20A7 7 0 0 1 9.8 6.1C15.5 5 17 4.48 19 2c1 2 2 4.18 2 8 0 5.5-4.78 10-10 10Z" />
+              <path d="M2 21c0-3 1.85-5.36 5.08-6C9.5 14.52 12 13 13 12" />
+            </svg>
+            Take Free Prakriti Test
+          </a>
+        </div>
+
       </section>
+
+
 
       {/* CTA Section */}
       <section className="bg-primary px-4 py-16 md:py-24">

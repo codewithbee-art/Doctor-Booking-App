@@ -14,6 +14,8 @@ export interface CartItem {
   sale_price: number | null;
   image_url: string | null;
   quantity: number;
+  /** Current advertised stock quantity — used to cap cart quantity. */
+  stock_quantity: number;
   stock_status: string;
   requires_consultation: boolean;
   allow_delivery: boolean;
@@ -32,6 +34,20 @@ interface CartContextValue {
 }
 
 const CART_KEY = "doctor_booking_cart";
+
+/* ------------------------------------------------------------------ */
+/*  Pure helpers (exported for testing)                                */
+/* ------------------------------------------------------------------ */
+
+/** Maximum quantity a customer can add for one product. */
+export function computeMaxQty(stockQuantity: number): number {
+  return Math.min(Math.max(stockQuantity, 0), 99);
+}
+
+/** Clamp an accumulated quantity to the item's stock ceiling. */
+export function clampQty(currentQty: number, addQty: number, stockQty: number): number {
+  return Math.min(currentQty + addQty, computeMaxQty(stockQty));
+}
 
 /* ------------------------------------------------------------------ */
 /*  Context                                                            */
@@ -79,19 +95,19 @@ export function CartProvider({ children }: { children: ReactNode }) {
       : item.price;
 
   const totalItems = items.reduce((sum, i) => sum + i.quantity, 0);
-  const subtotal = items.reduce((sum, i) => sum + effectivePrice(i) * i.quantity, 0);
+  const subtotal   = items.reduce((sum, i) => sum + effectivePrice(i) * i.quantity, 0);
 
   const addItem = useCallback((item: Omit<CartItem, "quantity">, qty = 1) => {
+    const cap = computeMaxQty(item.stock_quantity);
     setItems((prev) => {
       const existing = prev.find((i) => i.product_id === item.product_id);
       if (existing) {
+        const newQty = Math.min(existing.quantity + qty, cap);
         return prev.map((i) =>
-          i.product_id === item.product_id
-            ? { ...i, quantity: i.quantity + qty }
-            : i
+          i.product_id === item.product_id ? { ...i, quantity: newQty } : i
         );
       }
-      return [...prev, { ...item, quantity: qty }];
+      return [...prev, { ...item, quantity: Math.min(qty, cap) }];
     });
   }, []);
 
@@ -105,7 +121,11 @@ export function CartProvider({ children }: { children: ReactNode }) {
       return;
     }
     setItems((prev) =>
-      prev.map((i) => (i.product_id === productId ? { ...i, quantity: qty } : i))
+      prev.map((i) => {
+        if (i.product_id !== productId) return i;
+        const cap = computeMaxQty(i.stock_quantity);
+        return { ...i, quantity: Math.min(qty, cap) };
+      })
     );
   }, []);
 
