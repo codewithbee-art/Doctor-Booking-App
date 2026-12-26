@@ -1,13 +1,37 @@
 "use client";
 
-import { useState, useEffect, Suspense } from "react";
+import { useState, useEffect, useRef, Suspense } from "react";
 import { useSearchParams } from "next/navigation";
 import BSADCalendar, { CalendarMode } from "@/components/BSADCalendar";
 import TimeSlotPicker, { TimeSlot } from "@/components/TimeSlotPicker";
 import BookingForm, { BookingFormData } from "@/components/BookingForm";
 import { formatBS } from "@/lib/dateConvert";
+import { getSlotTier } from "@/lib/slotTiming";
 
 type Step = "pick" | "details" | "success";
+
+/** Raw slot data stored from the API; used to recompute tiers client-side. */
+interface RawApiSlot {
+  slot_date_ad: string;
+  slot_time: string;
+  is_booked: boolean;
+}
+
+/** Convert raw API slots to TimeSlot[] using the current Nepal time. */
+function computeSlots(rawSlots: RawApiSlot[]): TimeSlot[] {
+  return rawSlots.map((slot) => {
+    const [hour, minute] = slot.slot_time.split(":").map(Number);
+    const suffix = hour >= 12 ? "PM" : "AM";
+    const displayHour = hour % 12 || 12;
+    const label = `${displayHour}:${String(minute).padStart(2, "0")} ${suffix}`;
+    return {
+      time: slot.slot_time,
+      label,
+      isBooked: slot.is_booked,
+      tier: getSlotTier(slot.slot_date_ad, slot.slot_time, 30),
+    };
+  });
+}
 
 function formatDisplayDate(dateStr: string) {
   return new Date(dateStr + "T00:00:00").toLocaleDateString("en-GB", {
@@ -45,9 +69,41 @@ function BookingPageInner() {
   const [slotsError, setSlotsError] = useState<string | null>(null);
   const [submitError, setSubmitError] = useState<string | null>(null);
 
+  // Raw API data ref for client-side tier recomputation (avoids stale closures)
+  const rawSlotsRef = useRef<RawApiSlot[]>([]);
+  const selectedTimeRef = useRef<string | null>(null);
+
+  // Keep selectedTimeRef in sync with state
+  useEffect(() => {
+    selectedTimeRef.current = selectedTime;
+  }, [selectedTime]);
+
+  // Live tier refresh every 30 s while the booking form is open
+  useEffect(() => {
+    if (step === "success") return;
+
+    const timer = setInterval(() => {
+      if (rawSlotsRef.current.length === 0) return;
+      const updated = computeSlots(rawSlotsRef.current);
+      setSlots(updated);
+
+      // If the selected slot just crossed into "passed", clear the selection
+      const sel = selectedTimeRef.current;
+      if (sel) {
+        const selSlot = updated.find((s) => s.time === sel);
+        if (selSlot?.tier === "passed") {
+          setSelectedTime(null);
+        }
+      }
+    }, 30_000);
+
+    return () => clearInterval(timer);
+  }, [step]);
+
   // Fetch slots from API when date is selected
   useEffect(() => {
     if (!selectedDate) {
+      rawSlotsRef.current = [];
       setSlots([]);
       setSlotsError(null);
       return;
@@ -67,26 +123,20 @@ function BookingPageInner() {
         }
 
         if (data.success && Array.isArray(data.slots)) {
-          // Convert API slots to TimeSlot format
-          const formattedSlots: TimeSlot[] = data.slots.map((slot: any) => {
-            const [hour, minute] = slot.slot_time.split(":").map(Number);
-            const suffix = hour >= 12 ? "PM" : "AM";
-            const displayHour = hour % 12 || 12;
-            const label = `${displayHour}:${String(minute).padStart(2, "0")} ${suffix}`;
-            
-            return {
-              time: slot.slot_time,
-              label,
-              isBooked: slot.is_booked,
-            };
-          });
-          setSlots(formattedSlots);
+          // Store raw data for live tier recomputation
+          rawSlotsRef.current = data.slots.map((slot: { slot_date_ad: string; slot_time: string; is_booked: boolean }) => ({
+            slot_date_ad: slot.slot_date_ad,
+            slot_time: slot.slot_time,
+            is_booked: slot.is_booked,
+          }));
+          setSlots(computeSlots(rawSlotsRef.current));
         } else {
           throw new Error("Invalid response format");
         }
       } catch (err) {
         console.error("Failed to fetch slots:", err);
         setSlotsError(err instanceof Error ? err.message : "An unexpected error occurred");
+        rawSlotsRef.current = [];
         setSlots([]);
       } finally {
         setSlotsLoading(false);
@@ -112,6 +162,13 @@ function BookingPageInner() {
 
   async function handleSubmit(data: BookingFormData) {
     if (!selectedDate || !selectedTime) return;
+
+    // Guard: reject immediately if the slot has passed since step 1
+    const currentTier = getSlotTier(selectedDate, selectedTime, 30);
+    if (currentTier === "passed") {
+      setSubmitError("Your selected time slot has already passed. Please go back and choose a new slot.");
+      return;
+    }
 
     setIsSubmitting(true);
     setSubmitError(null);
@@ -181,18 +238,12 @@ function BookingPageInner() {
       const data = await response.json();
 
       if (response.ok && data.success && Array.isArray(data.slots)) {
-        const formattedSlots: TimeSlot[] = data.slots.map((slot: any) => {
-          const [hour, minute] = slot.slot_time.split(":").map(Number);
-          const suffix = hour >= 12 ? "PM" : "AM";
-          const displayHour = hour % 12 || 12;
-          const label = `${displayHour}:${String(minute).padStart(2, "0")} ${suffix}`;
-          return {
-            time: slot.slot_time,
-            label,
-            isBooked: slot.is_booked,
-          };
-        });
-        setSlots(formattedSlots);
+        rawSlotsRef.current = data.slots.map((slot: { slot_date_ad: string; slot_time: string; is_booked: boolean }) => ({
+          slot_date_ad: slot.slot_date_ad,
+          slot_time: slot.slot_time,
+          is_booked: slot.is_booked,
+        }));
+        setSlots(computeSlots(rawSlotsRef.current));
       }
     } catch (err) {
       console.error("Failed to refresh slots:", err);
@@ -206,12 +257,16 @@ function BookingPageInner() {
     setConfirmedName("");
     setReceiptToken(null);
     setCalendarMode("BS");
+    rawSlotsRef.current = [];
     setSlots([]);
     setSlotsError(null);
     setSubmitError(null);
   }
 
   const stepNumber = step === "pick" ? 1 : step === "details" ? 2 : 3;
+
+  // Current timing tier of the selected slot (for step-2 warnings and button guard)
+  const selectedSlotTier = slots.find((s) => s.time === selectedTime)?.tier;
 
   return (
     <main className="min-h-screen bg-bg-light">
@@ -438,7 +493,7 @@ function BookingPageInner() {
                     <div className="flex justify-end pt-2">
                       <button
                         onClick={handleContinue}
-                        disabled={!selectedDate || !selectedTime}
+                        disabled={!selectedDate || !selectedTime || selectedSlotTier === "passed"}
                         className="flex items-center gap-2 rounded-lg bg-accent px-8 py-3 font-body text-base font-semibold text-white shadow-sm transition-colors hover:bg-accent-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent disabled:cursor-not-allowed disabled:opacity-40"
                       >
                         Continue
@@ -452,6 +507,43 @@ function BookingPageInner() {
 
                 {step === "details" && selectedDate && selectedTime && (
                   <>
+                    {/* Tier-based warning on the details step */}
+                    {selectedSlotTier === "passed" && (
+                      <div className="mb-6 rounded-xl border border-danger/40 bg-danger/10 px-5 py-4 flex items-start gap-3">
+                        <svg className="mt-0.5 h-5 w-5 flex-shrink-0 text-danger" fill="none" stroke="currentColor" strokeWidth={2} viewBox="0 0 24 24" aria-hidden="true">
+                          <path strokeLinecap="round" strokeLinejoin="round" d="M12 9v3.75m-9.303 3.376c-.866 1.5.217 3.374 1.948 3.374h14.71c1.73 0 2.813-1.874 1.948-3.374L13.949 3.378c-.866-1.5-3.032-1.5-3.898 0L2.697 16.126zM12 15.75h.007v.008H12v-.008z" />
+                        </svg>
+                        <div>
+                          <p className="font-body text-sm font-semibold text-danger">Time slot has passed</p>
+                          <p className="font-body text-sm text-text-secondary">Your selected slot is no longer available. Please go back and choose a new time.</p>
+                        </div>
+                      </div>
+                    )}
+
+                    {selectedSlotTier === "online_only" && (
+                      <div className="mb-6 rounded-xl border border-sky-300/70 bg-sky-50 px-5 py-4 flex items-start gap-3">
+                        <svg className="mt-0.5 h-5 w-5 flex-shrink-0 text-sky-600" fill="none" stroke="currentColor" strokeWidth={2} viewBox="0 0 24 24" aria-hidden="true">
+                          <path strokeLinecap="round" strokeLinejoin="round" d="M11.25 11.25l.041-.02a.75.75 0 011.063.852l-.708 2.836a.75.75 0 001.063.853l.041-.021M21 12a9 9 0 11-18 0 9 9 0 0118 0zm-9-3.75h.008v.008H12V8.25z" />
+                        </svg>
+                        <div>
+                          <p className="font-body text-sm font-semibold text-sky-800">Online or phone consultation only</p>
+                          <p className="font-body text-sm text-sky-700">This slot closes in less than 10 minutes. Your appointment will be conducted online or by phone.</p>
+                        </div>
+                      </div>
+                    )}
+
+                    {selectedSlotTier === "closing_soon" && (
+                      <div className="mb-6 rounded-xl border border-amber-300/70 bg-amber-50 px-5 py-4 flex items-start gap-3">
+                        <svg className="mt-0.5 h-5 w-5 flex-shrink-0 text-amber-600" fill="none" stroke="currentColor" strokeWidth={2} viewBox="0 0 24 24" aria-hidden="true">
+                          <path strokeLinecap="round" strokeLinejoin="round" d="M12 9v3.75m-9.303 3.376c-.866 1.5.217 3.374 1.948 3.374h14.71c1.73 0 2.813-1.874 1.948-3.374L13.949 3.378c-.866-1.5-3.032-1.5-3.898 0L2.697 16.126zM12 15.75h.007v.008H12v-.008z" />
+                        </svg>
+                        <div>
+                          <p className="font-body text-sm font-semibold text-amber-800">Slot closing soon</p>
+                          <p className="font-body text-sm text-amber-700">This slot closes in less than 30 minutes. Please ensure you can reach the clinic on time.</p>
+                        </div>
+                      </div>
+                    )}
+
                     {submitError && (
                       <div className="mb-6 rounded-xl border border-danger/40 bg-danger/10 px-5 py-4 flex items-start gap-3">
                         <svg className="mt-0.5 h-5 w-5 flex-shrink-0 text-danger" fill="none" stroke="currentColor" strokeWidth={2} viewBox="0 0 24 24">

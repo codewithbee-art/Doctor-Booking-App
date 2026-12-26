@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { supabaseAdmin } from "@/lib/supabaseAdmin";
+import { getSlotTier } from "@/lib/slotTiming";
 
 const DATE_REGEX = /^\d{4}-\d{2}-\d{2}$/;
 
@@ -44,7 +45,14 @@ export async function GET(request: NextRequest) {
       );
     }
 
-    return NextResponse.json({ success: true, slots: data });
+    // Annotate each slot with its Nepal-time timing tier.
+    // The client recomputes this live every 30 s — this is the initial snapshot.
+    const slotsWithTier = (data ?? []).map((slot) => ({
+      ...slot,
+      tier: getSlotTier(slot.slot_date_ad, slot.slot_time, 30),
+    }));
+
+    return NextResponse.json({ success: true, slots: slotsWithTier });
   } catch {
     return NextResponse.json(
       { success: false, error: "An unexpected error occurred." },

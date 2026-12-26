@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { supabaseAdmin } from "@/lib/supabaseAdmin";
 import { normalizePhone } from "@/lib/normalizePhone";
+import { getSlotTier, nepalTodayStr } from "@/lib/slotTiming";
 import { generateBookingReference, generateReceiptToken, getPaymentMethodsSnapshot } from "@/lib/paymentUtils";
 import { sendSpecialistBookingEmails } from "@/lib/email/sendEmails";
 
@@ -88,8 +89,8 @@ export async function POST(request: NextRequest, props: { params: Promise<{ id: 
       );
     }
 
-    // ---- Check visit date not in the past ----
-    const today = new Date().toISOString().slice(0, 10);
+    // ---- Check visit date not in the past (Nepal Standard Time) ----
+    const today = nepalTodayStr();
     if (specialist.visit_date_ad < today) {
       return NextResponse.json(
         { success: false, error: "This specialist visit date has passed." },
@@ -105,6 +106,15 @@ export async function POST(request: NextRequest, props: { params: Promise<{ id: 
     if (!validSlots.includes(selectedTime)) {
       return NextResponse.json(
         { success: false, error: "Invalid time slot selected." },
+        { status: 400 }
+      );
+    }
+
+    // ---- Nepal-time past-slot guard ----
+    const slotTier = getSlotTier(specialist.visit_date_ad, selectedTime, duration);
+    if (slotTier === "passed") {
+      return NextResponse.json(
+        { success: false, error: "This time slot has already passed. Please select a future time slot." },
         { status: 400 }
       );
     }
@@ -226,6 +236,13 @@ export async function POST(request: NextRequest, props: { params: Promise<{ id: 
     const receiptToken = generateReceiptToken();
     const paymentMethodsSnapshot = await getPaymentMethodsSnapshot();
 
+    // ---- Last-minute (online_only) override ----
+    const baseProblem = problem!.trim();
+    const finalProblem =
+      slotTier === "online_only"
+        ? `[Last-minute booking (<10 min): Online/Call only] ${baseProblem}`
+        : baseProblem;
+
     // ---- Insert booking ----
     const { data: booking, error: insertError } = await supabaseAdmin
       .from("bookings")
@@ -233,7 +250,7 @@ export async function POST(request: NextRequest, props: { params: Promise<{ id: 
         patient_name: trimmedName,
         patient_phone: trimmedPhone,
         patient_email: trimmedEmail,
-        problem: problem!.trim(),
+        problem: finalProblem,
         appointment_date_ad: specialist.visit_date_ad,
         appointment_date_bs: specialist.visit_date_bs || "",
         appointment_time: selectedTime.length === 5 ? `${selectedTime}:00` : selectedTime,
@@ -245,6 +262,7 @@ export async function POST(request: NextRequest, props: { params: Promise<{ id: 
         booking_reference: bookingReference,
         receipt_token: receiptToken,
         payment_methods_snapshot: paymentMethodsSnapshot.length > 0 ? paymentMethodsSnapshot : null,
+        ...(slotTier === "online_only" ? { consultation_mode: "phone" } : {}),
       })
       .select("id, receipt_token")
       .single();
