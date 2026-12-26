@@ -9,10 +9,10 @@ import ClinicChatbot from "@/components/ClinicChatbot";
 /* ------------------------------------------------------------------ */
 
 const GREETINGS = [
-  "Hi, I\u2019m Nova, your clinic assistant. How can I help you today?",
+  "Hi, I\u2019m Neo, your clinic assistant. How can I help you today?",
   "Namaste! Need help booking an appointment?",
   "Looking for a specialist? I can help you find the right service.",
-  "Have a clinic question? Ask Nova.",
+  "Have a clinic question? Ask Neo.",
   "Need help contacting the clinic team?",
   "I can help with appointments, specialists, clinic hours and directions.",
 ] as const;
@@ -25,14 +25,14 @@ const REMINDER =
 /* ------------------------------------------------------------------ */
 
 const SS = {
-  greeting:        "nova_greeting",
-  greetingShown:   "nova_greeting_shown",
-  reminderShown:   "nova_reminder_shown",
-  opened:          "nova_opened",
-  dismissed:       "nova_greeting_dismissed",
+  greeting:        "neo_greeting",
+  greetingShown:   "neo_greeting_shown",
+  reminderShown:   "neo_reminder_shown",
+  opened:          "neo_opened",
+  dismissed:       "neo_greeting_dismissed",
 } as const;
 
-const LS_LAST_IDX = "nova_last_idx";
+const LS_LAST_IDX = "neo_last_idx";
 
 /* ---- Reminder timing ---- */
 const REMINDER_INITIAL  = 150_000; // 2.5 min
@@ -113,7 +113,7 @@ export default function FloatingButtons() {
       : false,
   );
 
-  /* ---- Open Nova -------------------------------------------------- */
+  /* ---- Open Neo -------------------------------------------------- */
   const openChat = useCallback(() => {
     setChatOpen(true);
     setShowBubble(false);
@@ -220,10 +220,10 @@ export default function FloatingButtons() {
             aria-live="polite"
             className="relative mb-1 max-w-[220px]"
           >
-            {/* Main area — a real button that opens Nova */}
+            {/* Main area — a real button that opens Neo */}
             <button
               onClick={openChat}
-              aria-label={`Nova says: ${bubbleText}. Click to open.`}
+              aria-label={`Neo says: ${bubbleText}. Click to open.`}
               className="block w-full rounded-2xl rounded-br-sm border border-gray-200 bg-white px-4 py-3 text-left shadow-lg focus:outline-none focus:ring-2 focus:ring-emerald-400"
             >
               <p className="pr-5 font-body text-sm leading-relaxed text-gray-800">
@@ -250,16 +250,16 @@ export default function FloatingButtons() {
           </div>
         )}
 
-        {/* ---- Nova launcher ---- */}
+        {/* ---- Neo launcher ---- */}
         <div className="group relative">
           <button
             onClick={toggleChat}
             aria-label={
               chatOpen
-                ? "Close Nova"
+                ? "Close Neo"
                 : hasBadge
-                  ? "Open Nova clinic assistant, 1 unread message"
-                  : "Open Nova clinic assistant"
+                  ? "Open Neo clinic assistant, 1 unread message"
+                  : "Open Neo clinic assistant"
             }
             aria-expanded={chatOpen}
             aria-controls="clinic-chatbot"
@@ -273,11 +273,11 @@ export default function FloatingButtons() {
               <BotIcon className="h-6 w-6 shrink-0 text-white" />
             )}
             <span className="hidden max-w-0 overflow-hidden whitespace-nowrap text-sm font-semibold text-white transition-all duration-300 group-hover:block group-hover:max-w-[120px]">
-              {chatOpen ? "Close" : "Nova"}
+              {chatOpen ? "Close" : "Neo"}
             </span>
           </button>
 
-          {/* Unread badge — cleared only when Nova is opened */}
+          {/* Unread badge — cleared only when Neo is opened */}
           {hasBadge && !chatOpen && (
             <span className="pointer-events-none absolute -right-1 -top-1">
               {pinging && (

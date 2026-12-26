@@ -244,7 +244,7 @@ const INTENT_PATTERNS: Array<{ intent: Intent; keywords: string[] }> = [
     keywords: [
       "what can you do", "how can you help", "what can i ask",
       "what do you help with", "show me your options",
-      "what can nova do", "what are you able to do",
+      "what can neo do", "what are you able to do",
     ],
   },
   /* 14 */
@@ -304,7 +304,7 @@ function detectIntent(input: string): Intent {
 
 export function getWelcomeMessage(): BotResponse {
   return {
-    text: `Namaste! I\u2019m Nova, the clinic assistant. I can help you book an appointment, find a specialist, check clinic information, or contact the clinic team.`,
+    text: `Namaste! I\u2019m Neo, the clinic assistant. I can help you book an appointment, find a specialist, check clinic information, or contact the clinic team.`,
     actions: MENU_ACTIONS,
   };
 }
@@ -333,7 +333,7 @@ export function getBotResponse(input: string): BotResponse {
 
     case "ayurveda":
       return {
-        text: "Ayurveda is a traditional system of healthcare that considers lifestyle, diet, wellbeing, and individual needs. Nova can provide general clinic information, but cannot diagnose conditions or recommend personal treatments or medicines. For individual guidance, please book a consultation with the doctor.",
+        text: "Ayurveda is a traditional system of healthcare that considers lifestyle, diet, wellbeing, and individual needs. Neo can provide general clinic information, but cannot diagnose conditions or recommend personal treatments or medicines. For individual guidance, please book a consultation with the doctor.",
         actions: [ACTIONS.book, ACTIONS.consultation, ACTIONS.whatsapp],
       };
 

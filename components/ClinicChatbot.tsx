@@ -95,7 +95,7 @@ export default function ClinicChatbot({ isOpen, onClose }: Props) {
       id="clinic-chatbot"
       role="dialog"
       aria-modal="true"
-      aria-label="Nova clinic assistant"
+      aria-label="Neo clinic assistant"
       className="fixed bottom-36 right-4 z-50 flex w-[calc(100vw-2rem)] max-w-sm flex-col rounded-2xl border border-border bg-white shadow-2xl sm:right-6"
       style={{ height: "min(480px, calc(100vh - 180px))" }}
     >
@@ -122,14 +122,14 @@ export default function ClinicChatbot({ isOpen, onClose }: Props) {
           </div>
           <div>
             <p className="font-body text-sm font-bold leading-none text-white">
-              Nova — Clinic Assistant
+              Neo — Clinic Assistant
             </p>
             <p className="mt-0.5 font-body text-xs text-white/70">{CLINIC_INFO.name}</p>
           </div>
         </div>
         <button
           onClick={onClose}
-          aria-label="Close Nova"
+          aria-label="Close Neo"
           className="rounded-lg p-1 text-white/70 transition-colors hover:bg-white/10 hover:text-white focus:outline-none focus:ring-2 focus:ring-white/50"
         >
           <svg
