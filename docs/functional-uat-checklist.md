@@ -96,18 +96,18 @@ Severity: Blocker, High, Medium, Low.
 | UAT-BLOG-001 | Published/draft post | Correct public visibility | | |
 | UAT-BLOG-002 | Authorised content edit | Correct role only | | |
 
-## Nova chatbot
+## Neo chatbot
 
 | Case ID | Scenario | Expected | Status | Defect |
 |---|---|---|---|---|
-| UAT-NOVA-001 | Public launcher | Bot icon/badge/timing | | |
-| UAT-NOVA-002 | Admin page | Nova absent | | |
-| UAT-NOVA-003 | Normal conversation | Approved natural responses | | |
-| UAT-NOVA-004 | Unknown question | WhatsApp fallback | | |
-| UAT-NOVA-005 | Medical advice | Safe refusal | | |
-| UAT-NOVA-006 | Emergency | 102/100 prioritised | | |
-| UAT-NOVA-007 | WhatsApp | Neutral fixed message only | | |
-| UAT-NOVA-008 | Mobile/accessibility | Usable | | |
+| UAT-NEO-001 | Public launcher | Bot icon/badge/timing | | |
+| UAT-NEO-002 | Admin page | Neo absent | | |
+| UAT-NEO-003 | Normal conversation | Approved natural responses | | |
+| UAT-NEO-004 | Unknown question | WhatsApp fallback | | |
+| UAT-NEO-005 | Medical advice | Safe refusal | | |
+| UAT-NEO-006 | Emergency | 102/100 prioritised | | |
+| UAT-NEO-007 | WhatsApp | Neutral fixed message only | | |
+| UAT-NEO-008 | Mobile/accessibility | Usable | | |
 
 ## Privacy, content, accessibility
 

@@ -179,7 +179,7 @@ Check:
 - validation and duplicate-submit protection;
 - loading/stale states;
 - mobile and accessibility;
-- Nova privacy, WhatsApp neutral message, emergency wording;
+- Neo privacy, WhatsApp neutral message, emergency wording;
 - public contact information;
 - remove `24/7 Emergency Available` unless verified true.
 
