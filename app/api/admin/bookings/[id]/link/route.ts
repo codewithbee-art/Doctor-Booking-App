@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { supabaseAdmin } from "@/lib/supabaseAdmin";
-import { verifyAdmin } from "@/lib/adminAuth";
+import { verifyAdmin, isLinkedSpecialist, specialistOwnsBooking } from "@/lib/adminAuth";
 
 /**
  * PATCH /api/admin/bookings/[id]/link
@@ -10,10 +10,8 @@ import { verifyAdmin } from "@/lib/adminAuth";
  * Body:
  *   patient_id  (required, uuid)
  */
-export async function PATCH(
-  request: NextRequest,
-  { params }: { params: { id: string } }
-) {
+export async function PATCH(request: NextRequest, props: { params: Promise<{ id: string }> }) {
+  const params = await props.params;
   const auth = await verifyAdmin(request, { requiredPermission: "bookings" });
   if (auth instanceof NextResponse) return auth;
 
@@ -33,7 +31,7 @@ export async function PATCH(
     // Verify booking exists
     const { data: booking, error: bErr } = await supabaseAdmin
       .from("bookings")
-      .select("id, patient_id")
+      .select("id, patient_id, booking_type, specialist_id")
       .eq("id", bookingId)
       .single();
 
@@ -42,6 +40,11 @@ export async function PATCH(
         { success: false, error: "Booking not found." },
         { status: 404 }
       );
+    }
+
+    // Linked specialists may only link patients to their own specialist bookings.
+    if (isLinkedSpecialist(auth.profile) && !specialistOwnsBooking(auth.profile, booking)) {
+      return NextResponse.json({ success: false, error: "Not found." }, { status: 404 });
     }
 
     // Verify patient exists

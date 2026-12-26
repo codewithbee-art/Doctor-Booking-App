@@ -34,6 +34,7 @@ export interface VisitingSpecialist {
   display_order: number;
   slot_duration_minutes: number;
   max_patients: number | null;
+  staff_profile_id: string | null;
   created_at: string;
   updated_at: string;
 }
@@ -52,6 +53,10 @@ export interface StaffProfile {
   permissions: Record<string, boolean>;
   created_at: string;
   updated_at: string;
+}
+
+export interface StaffProfileWithSpecialistIds extends StaffProfile {
+  specialistIds: string[];
 }
 
 // ----- patients ---------------------------------------------------
@@ -77,6 +82,7 @@ export interface PatientVisit {
   booking_id: string | null;
   visit_date_ad: string; // ISO date string
   visit_date_bs: string;
+  visit_time: string | null; // HH:mm:ss — actual consultation time, separate from booking arrival time
   chief_complaint: string | null;
   visit_notes: string | null;
   prescribed_medicines: string | null;
@@ -121,6 +127,7 @@ export interface Booking {
   paid_amount: number | null;
   payment_note: string | null;
   paid_at: string | null;
+  receipt_token: string;
   created_at: string;
   updated_at: string;
 }
@@ -206,6 +213,7 @@ export interface Order {
   paid_amount: number | null;
   payment_note: string | null;
   paid_at: string | null;
+  receipt_token: string;
   created_at: string;
   updated_at: string;
 }

@@ -44,6 +44,7 @@ interface SimilarProduct {
   sale_price: number | null;
   image_url: string | null;
   image_alt: string | null;
+  stock_quantity: number;
   stock_status: string;
   is_featured: boolean;
   requires_consultation: boolean;
@@ -106,7 +107,16 @@ export default function ProductDetailPage() {
   const { addItem, getItemQuantity } = useCart();
 
   const inCart = product ? getItemQuantity(product.id) : 0;
-  const canAdd = product ? product.stock_status !== "out_of_stock" && product.stock_status !== "hidden" : false;
+  // A product is purchasable only when stock_status is in_stock/low_stock
+  // AND the advertised stock_quantity is greater than zero.
+  const canAdd = product
+    ? product.stock_status !== "out_of_stock" &&
+      product.stock_status !== "hidden" &&
+      product.stock_quantity > 0
+    : false;
+
+  // Maximum selectable quantity: capped at current advertised stock (or 99).
+  const maxQty = canAdd ? Math.min(product!.stock_quantity, 99) : 1;
 
   const handleAddToCart = useCallback(() => {
     if (!product || !canAdd) return;
@@ -117,6 +127,7 @@ export default function ProductDetailPage() {
       price: product.price,
       sale_price: product.sale_price,
       image_url: product.image_url,
+      stock_quantity: product.stock_quantity,
       stock_status: product.stock_status,
       requires_consultation: product.requires_consultation,
       allow_delivery: product.allow_delivery,
@@ -326,15 +337,15 @@ export default function ProductDetailPage() {
                           id="qty-select"
                           type="number"
                           min={1}
-                          max={99}
+                          max={maxQty}
                           value={qty}
-                          onChange={(e) => setQty(Math.max(1, Math.min(99, Number(e.target.value) || 1)))}
+                          onChange={(e) => setQty(Math.max(1, Math.min(maxQty, Number(e.target.value) || 1)))}
                           className="w-14 border-x border-border bg-white py-2 text-center font-body text-sm text-text-primary focus:outline-none"
                           aria-label="Quantity"
                         />
                         <button
                           type="button"
-                          onClick={() => setQty((q) => Math.min(99, q + 1))}
+                          onClick={() => setQty((q) => Math.min(maxQty, q + 1))}
                           className="px-3 py-2 font-body text-lg text-text-primary hover:bg-bg-light rounded-r-lg transition-colors"
                           aria-label="Increase quantity"
                         >

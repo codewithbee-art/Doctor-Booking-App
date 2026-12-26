@@ -3,7 +3,7 @@
 import { useState, useMemo, useEffect } from "react";
 import Link from "next/link";
 import ProductImage from "@/components/ProductImage";
-import { useCart, type CartItem } from "@/contexts/CartContext";
+import { useCart, computeMaxQty, type CartItem } from "@/contexts/CartContext";
 
 /* ------------------------------------------------------------------ */
 /*  Helpers                                                            */
@@ -23,7 +23,7 @@ type FulfillmentMethod = "pickup" | "delivery";
 
 interface OrderSuccessData {
   order_number: string;
-  order_id: string;
+  receipt_token: string;
   order_status: string;
   has_consultation_items: boolean;
   total: number;
@@ -53,6 +53,17 @@ export default function CartPage() {
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [success, setSuccess] = useState<OrderSuccessData | null>(null);
+
+  // Idempotency key — generated once per cart-page session.
+  // Reused on network retries; a new key is generated on page refresh or
+  // after a successful order (which navigates away/clears the cart).
+  const [idempotencyKey] = useState<string>(() => {
+    if (typeof crypto !== "undefined" && typeof crypto.randomUUID === "function") {
+      return crypto.randomUUID();
+    }
+    // Fallback for environments where crypto.randomUUID is unavailable.
+    return Date.now().toString(36) + Math.random().toString(36).slice(2);
+  });
 
   // Computed constraints
   const hasNonDeliverable = useMemo(() => items.some((i) => !i.allow_delivery), [items]);
@@ -113,15 +124,13 @@ export default function CartPage() {
         delivery_notes: deliveryNotes.trim() || undefined,
         payment_preference: paymentPreference,
         notes: notes.trim() || undefined,
+        // idempotency_key: stable per cart-page session; enables safe retries.
+        idempotency_key: idempotencyKey,
+        // Only product_id and quantity are sent; the DB function uses DB prices.
         items: items.map((i) => ({
           product_id: i.product_id,
-          name: i.name,
-          price: i.price,
-          sale_price: i.sale_price,
+          name: i.name,       // kept for server-side error messages only
           quantity: i.quantity,
-          requires_consultation: i.requires_consultation,
-          allow_delivery: i.allow_delivery,
-          allow_pickup: i.allow_pickup,
         })),
       };
 
@@ -136,7 +145,7 @@ export default function CartPage() {
 
       setSuccess({
         order_number: data.order_number,
-        order_id: data.order_id,
+        receipt_token: data.receipt_token,
         order_status: data.order_status,
         has_consultation_items: data.has_consultation_items,
         total: data.total,
@@ -196,7 +205,7 @@ export default function CartPage() {
           </div>
           <div className="mt-8 flex flex-wrap justify-center gap-4">
             <Link
-              href={`/receipt?type=order&id=${success.order_id}`}
+              href={`/receipt?type=order&token=${success.receipt_token}`}
               className="rounded-lg bg-primary px-6 py-3 font-body text-sm font-semibold text-white hover:bg-primary/90 transition-colors"
             >
               View Receipt
@@ -317,44 +326,63 @@ export default function CartPage() {
                     </div>
 
                     {/* Quantity + Remove */}
-                    <div className="flex items-center gap-3 mt-2">
-                      <div className="flex items-center rounded-lg border border-border">
-                        <button
-                          type="button"
-                          onClick={() => updateQuantity(item.product_id, item.quantity - 1)}
-                          className="px-2.5 py-1 font-body text-sm text-text-primary hover:bg-bg-light rounded-l-lg transition-colors"
-                          aria-label="Decrease quantity"
-                        >
-                          &minus;
-                        </button>
-                        <input
-                          type="number"
-                          min={1}
-                          max={99}
-                          value={item.quantity}
-                          onChange={(e) => updateQuantity(item.product_id, Math.max(1, Math.min(99, Number(e.target.value) || 1)))}
-                          className="w-10 border-x border-border bg-white py-1 text-center font-body text-xs text-text-primary focus:outline-none"
-                          aria-label={`Quantity for ${item.name}`}
-                        />
-                        <button
-                          type="button"
-                          onClick={() => updateQuantity(item.product_id, Math.min(99, item.quantity + 1))}
-                          className="px-2.5 py-1 font-body text-sm text-text-primary hover:bg-bg-light rounded-r-lg transition-colors"
-                          aria-label="Increase quantity"
-                        >
-                          +
-                        </button>
+                    {(() => {
+                      const cap = computeMaxQty(item.stock_quantity);
+                      const stale = item.quantity > cap && cap > 0;
+                      return (
+                      <div className="mt-2 space-y-1">
+                        {stale && (
+                          <p className="font-body text-[10px] text-amber-700">
+                            Only {cap} unit{cap !== 1 ? "s" : ""} available — quantity adjusted.
+                          </p>
+                        )}
+                        {cap === 0 && (
+                          <p className="font-body text-[10px] text-red-600">
+                            This item is now out of stock and will be rejected at checkout.
+                          </p>
+                        )}
+                        <div className="flex items-center gap-3">
+                          <div className="flex items-center rounded-lg border border-border">
+                            <button
+                              type="button"
+                              onClick={() => updateQuantity(item.product_id, item.quantity - 1)}
+                              className="px-2.5 py-1 font-body text-sm text-text-primary hover:bg-bg-light rounded-l-lg transition-colors"
+                              aria-label="Decrease quantity"
+                            >
+                              &minus;
+                            </button>
+                            <input
+                              type="number"
+                              min={1}
+                              max={cap || 1}
+                              value={item.quantity}
+                              onChange={(e) => updateQuantity(item.product_id, Math.max(1, Math.min(cap || 1, Number(e.target.value) || 1)))}
+                              className="w-10 border-x border-border bg-white py-1 text-center font-body text-xs text-text-primary focus:outline-none"
+                              aria-label={`Quantity for ${item.name}`}
+                            />
+                            <button
+                              type="button"
+                              onClick={() => updateQuantity(item.product_id, Math.min(cap, item.quantity + 1))}
+                              disabled={item.quantity >= cap}
+                              className="px-2.5 py-1 font-body text-sm text-text-primary hover:bg-bg-light rounded-r-lg transition-colors disabled:opacity-40"
+                              aria-label="Increase quantity"
+                            >
+                              +
+                            </button>
+                          </div>
+                          <button
+                            type="button"
+                            onClick={() => removeItem(item.product_id)}
+                            className="font-body text-xs text-red-600 hover:text-red-800 transition-colors"
+                            aria-label={`Remove ${item.name} from cart`}
+                          >
+                            Remove
+                          </button>
+                          <span className="ml-auto font-body text-sm font-bold text-text-primary">NPR {lineTotal}</span>
+                        </div>
                       </div>
-                      <button
-                        type="button"
-                        onClick={() => removeItem(item.product_id)}
-                        className="font-body text-xs text-red-600 hover:text-red-800 transition-colors"
-                        aria-label={`Remove ${item.name} from cart`}
-                      >
-                        Remove
-                      </button>
-                      <span className="ml-auto font-body text-sm font-bold text-text-primary">NPR {lineTotal}</span>
-                    </div>
+                      );
+                    })()}
                   </div>
                 </div>
               );
@@ -575,6 +603,9 @@ export default function CartPage() {
             <div className="rounded-xl border border-slate-200 bg-white p-5">
               <h2 className="font-heading text-lg font-bold text-text-primary mb-3">Additional Notes</h2>
               <textarea
+                id="order-notes"
+                name="order-notes"
+                autoComplete="off"
                 rows={2}
                 value={notes}
                 onChange={(e) => setNotes(e.target.value)}

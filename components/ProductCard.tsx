@@ -3,7 +3,7 @@
 import { useState } from "react";
 import Link from "next/link";
 import ProductImage from "@/components/ProductImage";
-import { useCart } from "@/contexts/CartContext";
+import { useCart, computeMaxQty } from "@/contexts/CartContext";
 
 interface ProductCardProps {
   id: string;
@@ -15,6 +15,8 @@ interface ProductCardProps {
   sale_price: number | null;
   image_url: string | null;
   image_alt: string | null;
+  /** Current advertised stock quantity — caps the add-to-cart quantity. */
+  stock_quantity: number;
   stock_status: string;
   is_featured: boolean;
   requires_consultation: boolean;
@@ -49,13 +51,19 @@ const STOCK_STATUS_STYLES: Record<string, string> = {
 
 export default function ProductCard({
   id, slug, name, short_description, category, price, sale_price,
-  image_url, image_alt, stock_status, is_featured,
+  image_url, image_alt, stock_quantity, stock_status, is_featured,
   requires_consultation, allow_delivery, allow_pickup,
 }: ProductCardProps) {
   const { addItem, getItemQuantity } = useCart();
   const [added, setAdded] = useState(false);
   const inCart = getItemQuantity(id);
-  const canAdd = stock_status !== "out_of_stock" && stock_status !== "hidden";
+
+  // A product is purchasable only when stock_status is in_stock or low_stock
+  // AND the advertised stock_quantity is greater than zero.
+  const canAdd =
+    stock_status !== "out_of_stock" &&
+    stock_status !== "hidden" &&
+    stock_quantity > 0;
 
   function handleAddToCart(e: React.MouseEvent) {
     e.preventDefault();
@@ -67,6 +75,7 @@ export default function ProductCard({
       price,
       sale_price,
       image_url,
+      stock_quantity,
       stock_status,
       requires_consultation,
       allow_delivery,
@@ -75,6 +84,9 @@ export default function ProductCard({
     setAdded(true);
     setTimeout(() => setAdded(false), 1500);
   }
+
+  const maxQty = computeMaxQty(stock_quantity);
+  const atLimit = inCart >= maxQty && canAdd;
 
   return (
     <div className="group rounded-xl border border-slate-200 bg-white shadow-sm transition-all hover:border-secondary/30 hover:shadow-md flex flex-col">
@@ -146,17 +158,27 @@ export default function ProductCard({
           <div className="flex gap-2">
             <button
               onClick={handleAddToCart}
-              disabled={!canAdd}
+              disabled={!canAdd || atLimit}
               className={`flex-1 rounded-lg px-3 py-2.5 text-center font-body text-sm font-semibold transition-colors ${
                 !canAdd
                   ? "bg-slate-200 text-slate-400 cursor-not-allowed"
+                  : atLimit
+                  ? "bg-slate-200 text-slate-500 cursor-not-allowed"
                   : added
                   ? "bg-green-600 text-white"
                   : "bg-accent text-white hover:bg-accent-hover"
               }`}
               aria-label={`Add ${name} to cart`}
             >
-              {!canAdd ? "Out of Stock" : added ? "Added!" : inCart > 0 ? `In Cart (${inCart})` : "Add to Cart"}
+              {!canAdd
+                ? "Out of Stock"
+                : atLimit
+                ? `Max ${maxQty} in cart`
+                : added
+                ? "Added!"
+                : inCart > 0
+                ? `In Cart (${inCart})`
+                : "Add to Cart"}
             </button>
             <Link
               href={`/shop/${slug}`}

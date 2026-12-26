@@ -344,7 +344,7 @@ Upcoming:
 - Keep the homepage Ayurveda section short, with a clear link to the full `/ayurveda` page
 - Create a dedicated public `/ayurveda` page for the full educational content
 - Use `CONTENT_AYURVEDA.md` as the source of truth for Ayurveda content
-- Use the image at `/public/images/ayurveda/doshas-chart.png`
+- Use the image at `/public/Images/ayurveda/doshas-chart.png`
 - Place the doshas chart image after the “Understanding the Three Doshas” section
 - Use Next.js Image with clear alt text: “Ayurveda five elements and three doshas chart”
 - Explain Ayurveda as “The Science of Life” and a holistic approach to mind, body, and spirit

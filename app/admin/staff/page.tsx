@@ -32,6 +32,16 @@ interface StaffMember {
   permissions: Record<string, boolean>;
   created_at: string;
   updated_at: string;
+  isLinkedSpecialist?: boolean;
+  linkedSpecialistVisitCount?: number;
+  linkedSpecialistVisits?: Array<{
+    id: string;
+    specialistName: string;
+    specialization: string | null;
+    visitDateAd: string | null;
+    visitDateBs: string | null;
+    isActive: boolean;
+  }>;
 }
 
 const ROLES = [
@@ -655,6 +665,53 @@ export default function AdminStaffPage() {
                 <div className="rounded-lg border border-amber-200 bg-amber-50 p-3">
                   <p className="font-body text-xs text-amber-700">
                     Changing role from <strong>{ROLE_LABELS[editStaff.role]}</strong> to <strong>{ROLE_LABELS[eRole]}</strong> will change what this staff member can access.
+                  </p>
+                </div>
+              )}
+
+              {/* Linked Specialist guidance */}
+              {editStaff.isLinkedSpecialist && (
+                <div className="rounded-lg border border-purple-200 bg-purple-50 p-3">
+                  <p className="font-body text-sm font-semibold text-purple-800 mb-1">Linked Specialist Account</p>
+                  <p className="font-body text-xs text-purple-700 mb-2">
+                    This account uses <strong>Specialist Bookings</strong> as its primary clinical workspace. Access to medical records is limited to patients and bookings connected to its linked specialist visits.
+                  </p>
+
+                  {/* Linked visits list */}
+                  {editStaff.linkedSpecialistVisits && editStaff.linkedSpecialistVisits.length > 0 && (
+                    <div className="mb-2">
+                      <p className="font-body text-xs font-semibold text-purple-800 mb-1">
+                        Linked specialist visits ({editStaff.linkedSpecialistVisitCount}):
+                      </p>
+                      <ul className="space-y-1">
+                        {editStaff.linkedSpecialistVisits.map((v) => (
+                          <li key={v.id} className="flex items-center gap-1.5 font-body text-xs text-purple-700">
+                            <span className={`inline-block h-1.5 w-1.5 rounded-full flex-shrink-0 ${v.isActive ? "bg-green-500" : "bg-slate-400"}`} />
+                            <span className="font-semibold">{v.specialistName}</span>
+                            {v.specialization && <span className="text-purple-500">— {v.specialization}</span>}
+                            {v.visitDateAd && (
+                              <span className="text-purple-500">
+                                — {new Date(v.visitDateAd + "T00:00:00").toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric" })}
+                              </span>
+                            )}
+                            <span className={`ml-auto font-semibold ${v.isActive ? "text-green-700" : "text-slate-500"}`}>
+                              {v.isActive ? "Active" : "Inactive"}
+                            </span>
+                          </li>
+                        ))}
+                      </ul>
+                      <p className="mt-1.5 font-body text-xs text-purple-600 italic">To unlink a visit, open it in the Specialist Visits section and remove the Staff Account.</p>
+                    </div>
+                  )}
+
+                  <ul className="space-y-1 font-body text-xs text-purple-700 list-disc list-inside">
+                    <li><strong>Specialist Bookings</strong> — view bookings assigned to linked specialist visits.</li>
+                    <li><strong>Bookings</strong> — open/update owned bookings and start or continue checkups.</li>
+                    <li><strong>Patients</strong> — view patient profiles connected to owned bookings.</li>
+                    <li><strong>Patient Visits</strong> — optional; when enabled, permits Visit History and New Visit Record for patients within the specialist&apos;s allowed scope.</li>
+                  </ul>
+                  <p className="font-body text-xs text-purple-700 mt-2">
+                    The standard clinic <strong>Dashboard</strong> is unavailable to linked specialists until a specialist-specific dashboard is developed. The saved Dashboard permission value is not changed here.
                   </p>
                 </div>
               )}

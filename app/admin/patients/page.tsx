@@ -67,6 +67,11 @@ interface PatientBooking {
   payment_preference: string | null;
   payment_status: string | null;
   counselling_reason: string | null;
+  booking_reference: string | null;
+  paid_amount: number | null;
+  payment_reference: string | null;
+  payment_note: string | null;
+  paid_at: string | null;
 }
 
 const CANCEL_REASON_PRESETS = [
@@ -83,6 +88,7 @@ interface PatientVisit {
   booking_id: string | null;
   visit_date_ad: string;
   visit_date_bs: string;
+  visit_time: string | null;
   chief_complaint: string | null;
   visit_notes: string | null;
   prescribed_medicines: string | null;
@@ -92,6 +98,12 @@ interface PatientVisit {
   doctor_name_snapshot: string | null;
   created_at: string;
   updated_at: string;
+}
+
+interface DeletePatientSummary {
+  bookings: number;
+  visits: number;
+  protected_bookings: number;
 }
 
 /* ------------------------------------------------------------------ */
@@ -121,16 +133,22 @@ function formatDateTime(isoStr: string) {
   });
 }
 
+function todayAD() {
+  const d = new Date();
+  return [d.getFullYear(), String(d.getMonth() + 1).padStart(2, "0"), String(d.getDate()).padStart(2, "0")].join("-");
+}
+
+function nowTime() {
+  const d = new Date();
+  return `${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}`;
+}
+
 const STATUS_STYLES: Record<string, string> = {
   pending: "border-amber-300 bg-amber-50 text-amber-800",
   confirmed: "border-green-300 bg-green-50 text-green-800",
   cancelled: "border-red-300 bg-red-50 text-red-800",
   completed: "border-slate-300 bg-slate-100 text-slate-700",
 };
-
-function todayAD() {
-  return new Date().toISOString().split("T")[0];
-}
 
 /* ------------------------------------------------------------------ */
 /*  Component                                                          */
@@ -177,6 +195,7 @@ function AdminPatientsContent() {
   // Visit form state (Add Visit for general/manual entries)
   const [showVisitForm, setShowVisitForm] = useState(false);
   const [visitDate, setVisitDate] = useState("");
+  const [visitTime, setVisitTime] = useState("");
   const [visitComplaint, setVisitComplaint] = useState("");
   const [visitNotes, setVisitNotes] = useState("");
   const [visitMedicines, setVisitMedicines] = useState("");
@@ -189,6 +208,7 @@ function AdminPatientsContent() {
   // Edit visit state
   const [editingVisit, setEditingVisit] = useState<PatientVisit | null>(null);
   const [editDate, setEditDate] = useState("");
+  const [editTime, setEditTime] = useState("");
   const [editComplaint, setEditComplaint] = useState("");
   const [editNotes, setEditNotes] = useState("");
   const [editMedicines, setEditMedicines] = useState("");
@@ -197,9 +217,20 @@ function AdminPatientsContent() {
   const [savingEdit, setSavingEdit] = useState(false);
   const [editError, setEditError] = useState<string | null>(null);
 
+  // Clinical validation + blank-overwrite guard states
+  const [visitProblemError, setVisitProblemError] = useState<string | null>(null);
+  const [apVisitProblemError, setApVisitProblemError] = useState<string | null>(null);
+  const [visitClinicalError, setVisitClinicalError] = useState<string | null>(null);
+  const [apVisitClinicalError, setApVisitClinicalError] = useState<string | null>(null);
+  const [checkupClinicalError, setCheckupClinicalError] = useState<string | null>(null);
+  const [checkupBookingReason, setCheckupBookingReason] = useState<string | null>(null);
+  const [checkupLoadedClinical, setCheckupLoadedClinical] = useState<string>("");
+  const [confirmBlankOverwrite, setConfirmBlankOverwrite] = useState(false);
+
   // Checkup from booking state
   const [checkupBookingId, setCheckupBookingId] = useState<string | null>(null);
   const [checkupDate, setCheckupDate] = useState("");
+  const [checkupTime, setCheckupTime] = useState("");
   const [checkupComplaint, setCheckupComplaint] = useState("");
   const [checkupNotes, setCheckupNotes] = useState("");
   const [checkupMedicines, setCheckupMedicines] = useState("");
@@ -209,6 +240,8 @@ function AdminPatientsContent() {
   const [checkupError, setCheckupError] = useState<string | null>(null);
   const [checkupSuccess, setCheckupSuccess] = useState<string | null>(null);
   const [checkupHasVisit, setCheckupHasVisit] = useState(false);
+  const [checkupIsExistingVisit, setCheckupIsExistingVisit] = useState(false);
+  const [editIsExistingNullTime, setEditIsExistingNullTime] = useState(false);
 
   // Edit patient profile state
   const [showEditProfile, setShowEditProfile] = useState(false);
@@ -251,6 +284,14 @@ function AdminPatientsContent() {
   const [viewBookingError, setViewBookingError] = useState<string | null>(null);
   const [restoreFailedIds, setRestoreFailedIds] = useState<Set<string>>(new Set());
 
+  // Payment state (view booking modal)
+  const [paymentSaving, setPaymentSaving] = useState(false);
+  const [paymentError, setPaymentError] = useState<string | null>(null);
+  const [paymentEditOpen, setPaymentEditOpen] = useState(false);
+  const [paymentAmtInput, setPaymentAmtInput] = useState("");
+  const [paymentRefInput, setPaymentRefInput] = useState("");
+  const [paymentNoteInput, setPaymentNoteInput] = useState("");
+
   // Cancel reason state (from View Booking modal)
   const [cancelBooking, setCancelBooking] = useState<PatientBooking | null>(null);
   const [cancelReason, setCancelReason] = useState("");
@@ -280,6 +321,15 @@ function AdminPatientsContent() {
   const [linkSearchResults, setLinkSearchResults] = useState<PatientListItem[]>([]);
   const [linkingInProgress, setLinkingInProgress] = useState(false);
   const [linkError, setLinkError] = useState<string | null>(null);
+
+  // Delete Patient state
+  const [deletePatientOpen, setDeletePatientOpen] = useState(false);
+  const [deletePatientMode, setDeletePatientMode] = useState<"safe" | "force" | null>(null);
+  const [deletePatientSummary, setDeletePatientSummary] = useState<DeletePatientSummary | null>(null);
+  const [deletePatientConfirmText, setDeletePatientConfirmText] = useState("");
+  const [deletePatientDeleting, setDeletePatientDeleting] = useState(false);
+  const [deletePatientError, setDeletePatientError] = useState<string | null>(null);
+  const [deletePatientSuccess, setDeletePatientSuccess] = useState<{ title: string; detail: string } | null>(null);
 
   // Auth + Role check
   useEffect(() => {
@@ -337,6 +387,7 @@ function AdminPatientsContent() {
   // Reset visit form
   const resetVisitForm = useCallback(() => {
     setVisitDate("");
+    setVisitTime("");
     setVisitComplaint("");
     setVisitNotes("");
     setVisitMedicines("");
@@ -344,11 +395,21 @@ function AdminPatientsContent() {
     setVisitCondition("");
     setVisitSaveError(null);
     setVisitSaveSuccess(false);
-  }, []);
+    setVisitProblemError(null);
+    setVisitClinicalError(null);
+  }, [setVisitProblemError, setVisitClinicalError]);
 
   // Submit new visit
   const submitVisit = useCallback(async () => {
     if (!selectedPatient || !visitDate) return;
+    // 1. Validate Problem (required)
+    if (!visitComplaint.trim()) {
+      setVisitProblemError("Please enter the problem or reason for the visit.");
+      setTimeout(() => { document.getElementById("visit-complaint")?.focus(); }, 0);
+      return;
+    }
+    setVisitProblemError(null);
+    setVisitClinicalError(null); // Problem satisfies clinical requirement
     setSavingVisit(true);
     setVisitSaveError(null);
     setVisitSaveSuccess(false);
@@ -359,6 +420,7 @@ function AdminPatientsContent() {
         body: JSON.stringify({
           patient_id: selectedPatient.id,
           visit_date_ad: visitDate,
+          visit_time: visitTime || null,
           chief_complaint: visitComplaint.trim() || null,
           visit_notes: visitNotes.trim() || null,
           prescribed_medicines: visitMedicines.trim() || null,
@@ -380,7 +442,7 @@ function AdminPatientsContent() {
     } finally {
       setSavingVisit(false);
     }
-  }, [selectedPatient, visitDate, visitComplaint, visitNotes, visitMedicines, visitFollowUp, visitCondition, staffProfile, resetVisitForm, openDetail]);
+  }, [selectedPatient, visitDate, visitTime, visitComplaint, visitNotes, visitMedicines, visitFollowUp, visitCondition, staffProfile, resetVisitForm, openDetail, setVisitProblemError, setVisitClinicalError]);
 
   // Auto-open patient from URL ?id= param
   useEffect(() => {
@@ -401,6 +463,11 @@ function AdminPatientsContent() {
   const openEditVisit = useCallback((v: PatientVisit) => {
     setEditingVisit(v);
     setEditDate(v.visit_date_ad);
+    // Stored as HH:mm:ss — show HH:mm if present; empty string if null.
+    const savedTime = v.visit_time ? v.visit_time.slice(0, 5) : "";
+    setEditTime(savedTime);
+    // Track whether the original record had no time so we can avoid inventing one on save.
+    setEditIsExistingNullTime(!v.visit_time);
     setEditComplaint(v.chief_complaint || "");
     setEditNotes(v.visit_notes || "");
     setEditMedicines(v.prescribed_medicines || "");
@@ -421,6 +488,8 @@ function AdminPatientsContent() {
         body: JSON.stringify({
           visit_id: editingVisit.id,
           visit_date_ad: editDate,
+          // Omit visit_time when the original record had null and the user left the field blank.
+          ...(editTime ? { visit_time: editTime } : !editIsExistingNullTime ? { visit_time: null } : {}),
           chief_complaint: editComplaint.trim() || null,
           visit_notes: editNotes.trim() || null,
           prescribed_medicines: editMedicines.trim() || null,
@@ -439,12 +508,15 @@ function AdminPatientsContent() {
     } finally {
       setSavingEdit(false);
     }
-  }, [editingVisit, editDate, editComplaint, editNotes, editMedicines, editFollowUp, editCondition, staffProfile, selectedPatient, openDetail]);
+  }, [editingVisit, editDate, editTime, editIsExistingNullTime, editComplaint, editNotes, editMedicines, editFollowUp, editCondition, staffProfile, selectedPatient, openDetail]);
 
   // Open checkup from active booking
   const openCheckupFromBooking = useCallback(async (booking: PatientBooking) => {
     setCheckupBookingId(booking.id);
+    setCheckupIsExistingVisit(false);
     setCheckupDate(todayAD());
+    setCheckupTime(nowTime());
+    setCheckupBookingReason(booking.problem || null);
     setCheckupComplaint(booking.problem || "");
     setCheckupNotes("");
     setCheckupMedicines("");
@@ -453,6 +525,9 @@ function AdminPatientsContent() {
     setCheckupError(null);
     setCheckupSuccess(null);
     setCheckupHasVisit(false);
+    setCheckupClinicalError(null);
+    setCheckupLoadedClinical("");
+    setConfirmBlankOverwrite(false);
 
     // Check if visit already exists
     try {
@@ -460,12 +535,21 @@ function AdminPatientsContent() {
       const json = await res.json();
       if (json.visit) {
         setCheckupHasVisit(true);
+        setCheckupIsExistingVisit(true);
         setCheckupDate(json.visit.visit_date_ad || todayAD());
-        setCheckupComplaint(json.visit.chief_complaint || "");
-        setCheckupNotes(json.visit.visit_notes || "");
-        setCheckupMedicines(json.visit.prescribed_medicines || "");
-        setCheckupFollowUp(json.visit.follow_up_instructions || "");
-        setCheckupCondition(json.visit.condition_summary || "");
+        // Preserve saved time exactly: non-null → load it; null → empty (not nowTime).
+        setCheckupTime(json.visit.visit_time ? json.visit.visit_time.slice(0, 5) : "");
+        const loadedComplaint = json.visit.chief_complaint || "";
+        const loadedNotes = json.visit.visit_notes || "";
+        const loadedMedicines = json.visit.prescribed_medicines || "";
+        const loadedFollowUp = json.visit.follow_up_instructions || "";
+        const loadedCondition = json.visit.condition_summary || "";
+        setCheckupComplaint(loadedComplaint);
+        setCheckupNotes(loadedNotes);
+        setCheckupMedicines(loadedMedicines);
+        setCheckupFollowUp(loadedFollowUp);
+        setCheckupCondition(loadedCondition);
+        setCheckupLoadedClinical([loadedComplaint, loadedNotes, loadedMedicines, loadedFollowUp, loadedCondition].map((s) => s.trim()).join(""));
       }
     } catch { /* use defaults */ }
   }, []);
@@ -473,6 +557,27 @@ function AdminPatientsContent() {
   // Submit checkup from booking
   const submitCheckupFromBooking = useCallback(async (completeBooking: boolean) => {
     if (!checkupBookingId || !checkupDate) return;
+
+    // Blank-overwrite guard for existing visits with clinical content
+    if (checkupIsExistingVisit && checkupLoadedClinical.length > 0 && !confirmBlankOverwrite) {
+      const currentClinical = [checkupComplaint, checkupNotes, checkupMedicines, checkupFollowUp, checkupCondition]
+        .map((s) => s.trim()).join("");
+      if (currentClinical.length === 0) {
+        setConfirmBlankOverwrite(true);
+        return;
+      }
+    }
+    // For new visits, require at least one clinical field.
+    if (!checkupIsExistingVisit) {
+      const hasClinical = [checkupComplaint, checkupNotes, checkupMedicines, checkupFollowUp, checkupCondition]
+        .some((s) => s.trim().length > 0);
+      if (!hasClinical) {
+        setCheckupClinicalError("Enter at least one clinical detail before saving this visit.");
+        setTimeout(() => { document.getElementById("bk-checkup-complaint")?.focus(); }, 0);
+        return;
+      }
+      setCheckupClinicalError(null);
+    }
     setSavingCheckup(true);
     setCheckupError(null);
     setCheckupSuccess(null);
@@ -482,6 +587,8 @@ function AdminPatientsContent() {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           visit_date_ad: checkupDate,
+          // Omit visit_time for existing records where the user left it blank (preserve DB null).
+          ...(checkupTime ? { visit_time: checkupTime } : !checkupIsExistingVisit ? { visit_time: null } : {}),
           chief_complaint: checkupComplaint.trim() || null,
           visit_notes: checkupNotes.trim() || null,
           prescribed_medicines: checkupMedicines.trim() || null,
@@ -502,7 +609,7 @@ function AdminPatientsContent() {
     } finally {
       setSavingCheckup(false);
     }
-  }, [checkupBookingId, checkupDate, checkupComplaint, checkupNotes, checkupMedicines, checkupFollowUp, checkupCondition, staffProfile, selectedPatient, openDetail]);
+  }, [checkupBookingId, checkupDate, checkupTime, checkupIsExistingVisit, checkupLoadedClinical, confirmBlankOverwrite, checkupComplaint, checkupNotes, checkupMedicines, checkupFollowUp, checkupCondition, staffProfile, selectedPatient, openDetail, setCheckupClinicalError, setConfirmBlankOverwrite]);
 
   // Open edit profile
   const openEditProfile = useCallback(() => {
@@ -626,6 +733,36 @@ function AdminPatientsContent() {
     }
   }, [linkingBookingId, selectedPatient, openDetail]);
 
+  // Update payment from View Booking modal
+  const updatePayment = useCallback(async (
+    bookingId: string,
+    updates: {
+      payment_status?: string;
+      paid_amount?: number | null;
+      payment_reference?: string | null;
+      payment_note?: string | null;
+    }
+  ) => {
+    setPaymentSaving(true);
+    setPaymentError(null);
+    try {
+      const res = await adminFetch(`/api/bookings/${bookingId}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(updates),
+      });
+      const json = await res.json();
+      if (!res.ok) throw new Error(json.error || "Payment update failed");
+      setViewBooking((prev) => prev ? { ...prev, ...updates } : prev);
+      setPatientBookings((cur) => cur.map((b) => b.id === bookingId ? { ...b, ...updates } : b));
+    } catch (err) {
+      setPaymentError(err instanceof Error ? err.message : "Payment update failed");
+      setTimeout(() => setPaymentError(null), 6000);
+    } finally {
+      setPaymentSaving(false);
+    }
+  }, []);
+
   // Update booking status from View Booking modal
   const updateBookingStatusFromModal = useCallback(async (bookingId: string, newStatus: string) => {
     setViewBookingUpdating(true);
@@ -727,11 +864,23 @@ function AdminPatientsContent() {
     setApVisitDate(withVisit ? todayAD() : "");
     setApVisitComplaint(""); setApVisitNotes(""); setApVisitMedicines("");
     setApVisitFollowUp(""); setApVisitCondition("");
+    setApVisitProblemError(null);
+    setApVisitClinicalError(null);
     setShowWalkinSearch(false);
-  }, []);
+  }, [setApVisitProblemError, setApVisitClinicalError]);
 
   // Submit new patient (+ optional walk-in visit)
   const submitAddPatient = useCallback(async () => {
+    if (apAddVisit) {
+      // 1. Validate Problem (required)
+      if (!apVisitComplaint.trim()) {
+        setApVisitProblemError("Please enter the problem or reason for the visit.");
+        setTimeout(() => { document.getElementById("ap-v-complaint")?.focus(); }, 0);
+        return;
+      }
+      setApVisitProblemError(null);
+      setApVisitClinicalError(null); // Problem satisfies clinical requirement
+    }
     setSavingNewPatient(true);
     setAddPatientError(null);
     try {
@@ -780,7 +929,7 @@ function AdminPatientsContent() {
     } finally {
       setSavingNewPatient(false);
     }
-  }, [apName, apPhone, apEmail, apDob, apNotes, apIdentityNotes, apAddVisit, apVisitDate, apVisitComplaint, apVisitNotes, apVisitMedicines, apVisitFollowUp, apVisitCondition, staffProfile, fetchPatients, search, openDetail]);
+  }, [apName, apPhone, apEmail, apDob, apNotes, apIdentityNotes, apAddVisit, apVisitDate, apVisitComplaint, apVisitNotes, apVisitMedicines, apVisitFollowUp, apVisitCondition, staffProfile, fetchPatients, search, openDetail, setApVisitProblemError, setApVisitClinicalError]);
 
   // Search for existing patient in walk-in flow
   const searchWalkinPatient = useCallback(async (term: string) => {
@@ -806,6 +955,97 @@ function AdminPatientsContent() {
     setVisitDate(todayAD());
     setShowVisitForm(true);
   }, [openDetail, resetVisitForm]);
+
+  // Open delete patient modal — UX pre-check from loaded state only
+  // The server always revalidates independently via the RPC.
+  const handleDeletePatientOpen = useCallback(() => {
+    if (!selectedPatient) return;
+    const hasVisits = patientVisits.length > 0;
+    const hasUnsafeBooking = patientBookings.some((b) => {
+      if (b.status !== "cancelled" && b.status !== "pending") return true;
+      if (b.payment_status != null && !["unpaid", "failed"].includes(b.payment_status)) return true;
+      if (b.paid_amount != null && b.paid_amount > 0) return true;
+      if (b.payment_reference != null) return true;
+      if (b.payment_note != null) return true;
+      if (b.paid_at != null) return true;
+      return false;
+    });
+    setDeletePatientMode(!hasVisits && !hasUnsafeBooking ? "safe" : "force");
+    setDeletePatientSummary(null);
+    setDeletePatientConfirmText("");
+    setDeletePatientError(null);
+    setDeletePatientOpen(true);
+  }, [selectedPatient, patientVisits, patientBookings]);
+
+  // Confirm delete patient — server always revalidates live DB state
+  const handleDeletePatientConfirm = useCallback(async () => {
+    if (!selectedPatient || !deletePatientMode) return;
+    setDeletePatientDeleting(true);
+    setDeletePatientError(null);
+    try {
+      const res = await adminFetch(
+        `/api/admin/patients?id=${selectedPatient.id}`,
+        {
+          method: "DELETE",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ force: deletePatientMode === "force" }),
+        }
+      );
+      const json = await res.json();
+      if (res.status === 409 && json.summary) {
+        // Server confirms safe-delete is blocked — upgrade to force confirmation
+        setDeletePatientMode("force");
+        setDeletePatientSummary(json.summary as DeletePatientSummary);
+        setDeletePatientConfirmText("");
+        return;
+      }
+      if (res.status === 404) {
+        setDeletePatientError("This patient no longer exists or may already have been deleted.");
+        return;
+      }
+      if (res.status === 403) {
+        setDeletePatientError("You do not have permission to delete patients.");
+        return;
+      }
+      if (!json.success) {
+        setDeletePatientError("Patient could not be deleted. Please try again.");
+        return;
+      }
+      // Build success message from actual server-returned counts
+      const bookingsDeleted: number = json.bookings_deleted ?? 0;
+      const visitsDeleted: number = json.visits_deleted ?? 0;
+      let title: string;
+      let detail: string;
+      if (json.mode === "force") {
+        title = "Patient and all associated records were permanently deleted";
+        const bookingPart =
+          bookingsDeleted === 0 ? null :
+          bookingsDeleted === 1 ? "1 booking was removed" :
+          `${bookingsDeleted} bookings were removed`;
+        const visitPart =
+          visitsDeleted === 0 ? null :
+          visitsDeleted === 1 ? "1 clinical visit was removed" :
+          `${visitsDeleted} clinical visits were removed`;
+        const parts = [bookingPart, visitPart].filter(Boolean);
+        detail = parts.length === 0 ? "No linked records were present." : parts.join(" and ") + ".";
+      } else {
+        title = "Patient deleted successfully";
+        detail =
+          bookingsDeleted === 0 ? "No linked bookings were present." :
+          bookingsDeleted === 1 ? "1 booking was removed." :
+          `${bookingsDeleted} bookings were removed.`;
+      }
+      setDeletePatientOpen(false);
+      setSelectedPatient(null);
+      setDeletePatientSuccess({ title, detail });
+      setTimeout(() => setDeletePatientSuccess(null), 6000);
+      fetchPatients(search);
+    } catch {
+      setDeletePatientError("Patient could not be deleted. Please try again.");
+    } finally {
+      setDeletePatientDeleting(false);
+    }
+  }, [selectedPatient, deletePatientMode, fetchPatients, search]);
 
   // Search handler
   const handleSearch = (e: React.FormEvent) => {
@@ -835,11 +1075,37 @@ function AdminPatientsContent() {
     return <AdminAccessDenied message="You do not have permission to access patient records." />;
   }
 
+  // Linked specialists must record visits through the Specialist Bookings checkup workflow.
+  const isLinkedSpecialist = staffProfile?.role !== "owner" && (staffProfile?.specialistIds?.length ?? 0) > 0;
+  // Patient Visits is optional for linked specialists; generic visit UI is shown only when enabled.
+  const canAccessPatientVisits = !isLinkedSpecialist || hasPermission("patient_visits");
+
   return (
     <>
       <AdminPageHeader title="Patient Records" description="Search and manage patient information and visit history." />
 
       <div className="mx-auto max-w-7xl">
+        {/* Delete patient success banner */}
+        {deletePatientSuccess && (
+          <div className="mb-6 flex items-start gap-3 rounded-2xl border border-green-300 bg-green-50 px-5 py-4">
+            <svg className="mt-0.5 h-5 w-5 flex-shrink-0 text-green-600" fill="none" stroke="currentColor" strokeWidth={2} viewBox="0 0 24 24">
+              <path strokeLinecap="round" strokeLinejoin="round" d="M9 12.75L11.25 15 15 9.75M21 12a9 9 0 11-18 0 9 9 0 0118 0z" />
+            </svg>
+            <div className="min-w-0">
+              <p className="font-body text-sm font-semibold text-green-800">{deletePatientSuccess.title}</p>
+              <p className="font-body text-xs text-green-700 mt-0.5">{deletePatientSuccess.detail}</p>
+            </div>
+            <button
+              onClick={() => setDeletePatientSuccess(null)}
+              aria-label="Dismiss"
+              className="ml-auto flex-shrink-0 rounded p-0.5 text-green-600 hover:bg-green-100 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-green-500"
+            >
+              <svg className="h-4 w-4" fill="none" stroke="currentColor" strokeWidth={2} viewBox="0 0 24 24">
+                <path strokeLinecap="round" strokeLinejoin="round" d="M6 18L18 6M6 6l12 12" />
+              </svg>
+            </button>
+          </div>
+        )}
         <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
           {/* ===== Left: Patient List ===== */}
           <div className="lg:col-span-1">
@@ -863,23 +1129,32 @@ function AdminPatientsContent() {
 
             {/* Action buttons */}
             <div className="flex gap-2 mb-4">
+              {/* Linked specialists cannot create patients via the generic endpoint. */}
+              {!isLinkedSpecialist && (
+                <button
+                  onClick={() => openAddPatient(false)}
+                  className="inline-flex items-center gap-1.5 rounded-lg bg-primary px-3 py-2 font-body text-sm font-semibold text-white hover:bg-primary/90 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+                >
+                  <svg className="h-4 w-4" fill="none" stroke="currentColor" strokeWidth={2} viewBox="0 0 24 24">
+                    <path strokeLinecap="round" strokeLinejoin="round" d="M19 7.5v3m0 0v3m0-3h3m-3 0h-3m-2.25-4.125a3.375 3.375 0 11-6.75 0 3.375 3.375 0 016.75 0zM4 19.235v-.11a6.375 6.375 0 0112.75 0v.109A12.318 12.318 0 0110.374 21c-2.331 0-4.512-.645-6.374-1.766z" />
+                  </svg>
+                  Add Patient
+                </button>
+              )}
               <button
-                onClick={() => openAddPatient(false)}
-                className="inline-flex items-center gap-1.5 rounded-lg bg-primary px-3 py-2 font-body text-sm font-semibold text-white hover:bg-primary/90 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
-              >
-                <svg className="h-4 w-4" fill="none" stroke="currentColor" strokeWidth={2} viewBox="0 0 24 24">
-                  <path strokeLinecap="round" strokeLinejoin="round" d="M19 7.5v3m0 0v3m0-3h3m-3 0h-3m-2.25-4.125a3.375 3.375 0 11-6.75 0 3.375 3.375 0 016.75 0zM4 19.235v-.11a6.375 6.375 0 0112.75 0v.109A12.318 12.318 0 0110.374 21c-2.331 0-4.512-.645-6.374-1.766z" />
-                </svg>
-                Add Patient
-              </button>
-              <button
-                onClick={() => setShowWalkinSearch(true)}
+                onClick={() => {
+                  if (isLinkedSpecialist) {
+                    router.push("/admin/specialist-bookings");
+                  } else {
+                    setShowWalkinSearch(true);
+                  }
+                }}
                 className="inline-flex items-center gap-1.5 rounded-lg bg-accent px-3 py-2 font-body text-sm font-semibold text-white hover:bg-accent-hover transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
               >
                 <svg className="h-4 w-4" fill="none" stroke="currentColor" strokeWidth={2} viewBox="0 0 24 24">
                   <path strokeLinecap="round" strokeLinejoin="round" d="M12 4.5v15m7.5-7.5h-15" />
                 </svg>
-                Walk-in Visit
+                {isLinkedSpecialist ? "Specialist Walk-in" : "Walk-in Visit"}
               </button>
             </div>
 
@@ -981,19 +1256,23 @@ function AdminPatientsContent() {
                   <div className="flex items-center justify-between mb-4">
                     <h2 className="font-heading text-lg font-bold text-text-primary">Patient Profile</h2>
                     <div className="flex gap-2">
-                      <button
-                        onClick={openEditProfile}
-                        className="rounded-md border border-border bg-white px-2.5 py-1 font-body text-xs font-semibold text-text-secondary hover:text-primary hover:border-primary/40 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
-                      >
-                        Edit
+                      {!isLinkedSpecialist && (
+                        <button
+                          onClick={openEditProfile}
+                          className="rounded-md border border-border bg-white px-2.5 py-1 font-body text-xs font-semibold text-text-secondary hover:text-primary hover:border-primary/40 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+                        >
+                          Edit
+                        </button>
+                      )}
+                      {!isLinkedSpecialist && (
+                        <button
+                          onClick={findDuplicates}
+                          disabled={loadingDuplicates}
+                          className="rounded-md border border-amber-300 bg-amber-50 px-2.5 py-1 font-body text-xs font-semibold text-amber-700 hover:bg-amber-100 transition-colors disabled:opacity-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-500"
+                        >
+                          {loadingDuplicates ? "Searching…" : "Find Duplicates"}
                       </button>
-                      <button
-                        onClick={findDuplicates}
-                        disabled={loadingDuplicates}
-                        className="rounded-md border border-amber-300 bg-amber-50 px-2.5 py-1 font-body text-xs font-semibold text-amber-700 hover:bg-amber-100 transition-colors disabled:opacity-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-500"
-                      >
-                        {loadingDuplicates ? "Searching…" : "Find Duplicates"}
-                      </button>
+                      )}
                     </div>
                   </div>
                   {/* Identity status badge */}
@@ -1205,9 +1484,15 @@ function AdminPatientsContent() {
                                 {formatBS(b.appointment_date_ad)} <span className="font-normal text-xs text-text-secondary">({formatDate(b.appointment_date_ad)})</span> at {formatTime(b.appointment_time)}
                               </p>
                               <p className="font-body text-xs text-text-secondary truncate">{b.problem}</p>
+                              {b.booking_reference && (
+                                <p className="font-mono text-xs text-text-secondary mt-0.5">{b.booking_reference}</p>
+                              )}
                               <div className="mt-1 flex flex-wrap gap-1">
                                 <span className={`inline-block rounded-full border px-2.5 py-0.5 text-xs font-semibold capitalize ${STATUS_STYLES[b.status] || ""}`}>
                                   {b.status}
+                                </span>
+                                <span className="inline-block rounded-full border border-border bg-bg-light px-2.5 py-0.5 text-xs font-semibold capitalize text-text-secondary">
+                                  {b.payment_status ?? "unpaid"}
                                 </span>
                                 {b.booking_type === "specialist" && (
                                   <span className="inline-block rounded-full border border-purple-200 bg-purple-50 px-2.5 py-0.5 text-xs font-semibold text-purple-700">
@@ -1232,7 +1517,7 @@ function AdminPatientsContent() {
                                 </button>
                               )}
                               <button
-                                onClick={() => { setViewBooking(b); setViewBookingError(null); }}
+                                onClick={() => { setViewBooking(b); setViewBookingError(null); setPaymentEditOpen(false); setPaymentError(null); }}
                                 className="rounded-lg border border-border bg-white px-3 py-1.5 font-body text-xs font-semibold text-text-primary hover:bg-bg-light transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
                               >
                                 View
@@ -1258,8 +1543,11 @@ function AdminPatientsContent() {
                             <th className="pb-2 pr-4 font-semibold text-text-secondary">Date</th>
                             <th className="pb-2 pr-4 font-semibold text-text-secondary">Time</th>
                             <th className="pb-2 pr-4 font-semibold text-text-secondary">Type</th>
+                            <th className="pb-2 pr-4 font-semibold text-text-secondary">Reference</th>
                             <th className="pb-2 pr-4 font-semibold text-text-secondary">Problem</th>
-                            <th className="pb-2 font-semibold text-text-secondary">Status</th>
+                            <th className="pb-2 pr-4 font-semibold text-text-secondary">Status</th>
+                            <th className="pb-2 pr-4 font-semibold text-text-secondary">Payment</th>
+                            <th className="pb-2 font-semibold text-text-secondary"></th>
                           </tr>
                         </thead>
                         <tbody>
@@ -1282,14 +1570,32 @@ function AdminPatientsContent() {
                                   )}
                                 </div>
                               </td>
+                              <td className="py-2 pr-4">
+                                {b.booking_reference
+                                  ? <span className="font-mono text-xs text-text-secondary">{b.booking_reference}</span>
+                                  : <span className="text-text-secondary text-xs">—</span>}
+                              </td>
                               <td className="py-2 pr-4 text-text-primary max-w-[200px] truncate">{b.problem}</td>
-                              <td className="py-2">
+                              <td className="py-2 pr-4">
                                 <span className={`inline-block rounded-full border px-2.5 py-0.5 text-xs font-semibold capitalize ${STATUS_STYLES[b.status] || ""}`}>
                                   {b.status}
                                 </span>
                                 {b.status === "cancelled" && b.cancellation_reason && (
                                   <p className="mt-0.5 text-xs text-red-600 max-w-[180px] truncate" title={b.cancellation_reason}>{b.cancellation_reason}</p>
                                 )}
+                              </td>
+                              <td className="py-2 pr-4">
+                                <span className="inline-block rounded-full border border-border bg-bg-light px-2.5 py-0.5 text-xs font-semibold capitalize text-text-secondary">
+                                  {b.payment_status ?? "unpaid"}
+                                </span>
+                              </td>
+                              <td className="py-2">
+                                <button
+                                  onClick={() => { setViewBooking(b); setViewBookingError(null); setPaymentEditOpen(false); setPaymentError(null); }}
+                                  className="rounded-lg border border-border bg-white px-3 py-1 font-body text-xs font-semibold text-text-primary hover:bg-bg-light transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+                                >
+                                  View
+                                </button>
                               </td>
                             </tr>
                           ))}
@@ -1303,7 +1609,7 @@ function AdminPatientsContent() {
                 <div className="rounded-2xl border border-border bg-white p-6 shadow-sm">
                   <div className="flex items-center justify-between mb-4">
                     <h2 className="font-heading text-lg font-bold text-text-primary">Visit History</h2>
-                    {!showVisitForm && (
+                    {!showVisitForm && canAccessPatientVisits && (
                       <button
                         onClick={() => { resetVisitForm(); setShowVisitForm(true); }}
                         className="inline-flex items-center gap-1.5 rounded-lg bg-primary px-3 py-1.5 font-body text-sm font-semibold text-white hover:bg-primary/90 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
@@ -1328,28 +1634,53 @@ function AdminPatientsContent() {
                     <div className="mb-6 rounded-xl border border-primary/30 bg-primary/5 p-5">
                       <h3 className="font-heading text-base font-bold text-text-primary mb-4">New Visit Record</h3>
                       <div className="space-y-4">
-                        <div>
-                          <label htmlFor="visit-date" className="block font-body text-sm font-semibold text-text-secondary mb-1">
-                            Visit Date <span className="text-danger">*</span>
-                          </label>
-                          <input
-                            id="visit-date"
-                            type="date"
-                            value={visitDate}
-                            onChange={(e) => setVisitDate(e.target.value)}
-                            className="w-full rounded-lg border border-border bg-white px-3 py-2 font-body text-sm text-text-primary focus:border-primary focus:outline-none focus:ring-2 focus:ring-primary"
-                          />
+                        <p className="font-body text-xs text-text-secondary">Enter at least one clinical detail.</p>
+                        <div className="grid grid-cols-2 gap-3">
+                          <div>
+                            <label htmlFor="visit-date" className="block font-body text-sm font-semibold text-text-secondary mb-1">
+                              Visit Date <span className="text-danger">*</span>
+                            </label>
+                            <input
+                              id="visit-date"
+                              type="date"
+                              value={visitDate}
+                              onChange={(e) => setVisitDate(e.target.value)}
+                              className="w-full rounded-lg border border-border bg-white px-3 py-2 font-body text-sm text-text-primary focus:border-primary focus:outline-none focus:ring-2 focus:ring-primary"
+                            />
+                          </div>
+                          <div>
+                            <label htmlFor="visit-time" className="block font-body text-sm font-semibold text-text-secondary mb-1">Visit Time</label>
+                            <input
+                              id="visit-time"
+                              type="time"
+                              value={visitTime}
+                              onChange={(e) => setVisitTime(e.target.value)}
+                              className="w-full rounded-lg border border-border bg-white px-3 py-2 font-body text-sm text-text-primary focus:border-primary focus:outline-none focus:ring-2 focus:ring-primary"
+                            />
+                          </div>
                         </div>
                         <div>
-                          <label htmlFor="visit-complaint" className="block font-body text-sm font-semibold text-text-secondary mb-1">Problem / Reason for Visit</label>
+                          <label htmlFor="visit-complaint" className="block font-body text-sm font-semibold text-text-secondary mb-1">
+                            Problem / Reason for Visit <span className="text-danger" aria-hidden="true">*</span>
+                          </label>
                           <input
                             id="visit-complaint"
                             type="text"
                             value={visitComplaint}
-                            onChange={(e) => setVisitComplaint(e.target.value)}
+                            onChange={(e) => {
+                              setVisitComplaint(e.target.value);
+                              if (visitProblemError) setVisitProblemError(null);
+                              if (e.target.value.trim() && visitClinicalError) setVisitClinicalError(null);
+                            }}
                             placeholder="e.g. Headache, follow-up check"
-                            className="w-full rounded-lg border border-border bg-white px-3 py-2 font-body text-sm text-text-primary placeholder:text-text-secondary/60 focus:border-primary focus:outline-none focus:ring-2 focus:ring-primary"
+                            aria-required="true"
+                            aria-invalid={!!visitProblemError}
+                            aria-describedby={visitProblemError ? "visit-complaint-error" : undefined}
+                            className={`w-full rounded-lg border bg-white px-3 py-2 font-body text-sm text-text-primary placeholder:text-text-secondary/60 focus:outline-none focus:ring-2 ${visitProblemError ? "border-red-400 focus:ring-red-400" : "border-border focus:border-primary focus:ring-primary"}`}
                           />
+                          {visitProblemError && (
+                            <p id="visit-complaint-error" className="mt-1 font-body text-xs text-danger" role="alert">{visitProblemError}</p>
+                          )}
                         </div>
                         <div>
                           <label htmlFor="visit-notes" className="block font-body text-sm font-semibold text-text-secondary mb-1">Doctor Notes</label>
@@ -1396,6 +1727,10 @@ function AdminPatientsContent() {
                           />
                         </div>
 
+                        {visitClinicalError && (
+                          <p className="font-body text-xs text-danger" role="alert">{visitClinicalError}</p>
+                        )}
+
                         {visitSaveError && (
                           <div className="rounded-lg border border-danger/40 bg-danger/10 px-4 py-2">
                             <p className="font-body text-sm text-danger">{visitSaveError}</p>
@@ -1440,39 +1775,52 @@ function AdminPatientsContent() {
                         const isSpecialistOnline = linkedBooking?.booking_type === "specialist" && linkedBooking?.booking_source !== "walk_in";
                         return (
                         <div key={v.id} className="rounded-xl border border-border p-4">
-                          <div className="flex items-center justify-between mb-2">
-                            <div>
-                              <span className="font-body text-sm font-semibold text-text-primary">
-                                {formatBS(v.visit_date_ad)}
-                              </span>
-                              <span className="ml-1 font-body text-xs text-text-secondary">
-                                ({formatDate(v.visit_date_ad)})
-                              </span>
-                              {isSpecialistWalkIn ? (
-                                <span className="ml-2 inline-block rounded border border-orange-200 bg-orange-50 px-1.5 py-0.5 font-body text-xs text-orange-700">Specialist Walk-in</span>
-                              ) : isSpecialistOnline ? (
-                                <span className="ml-2 inline-block rounded border border-purple-200 bg-purple-50 px-1.5 py-0.5 font-body text-xs text-purple-700">Specialist</span>
-                              ) : v.booking_id ? (
-                                <span className="ml-2 inline-block rounded border border-primary/30 bg-primary/5 px-1.5 py-0.5 font-body text-xs text-primary">Linked to booking</span>
-                              ) : (
-                                <span className="ml-2 inline-block rounded border border-amber-300 bg-amber-50 px-1.5 py-0.5 font-body text-xs text-amber-700">Walk-in</span>
-                              )}
+                          {/* Compact visit header */}
+                          <div className="flex items-start justify-between gap-3 mb-2">
+                            <div className="min-w-0 space-y-0.5">
+                              {/* Row 1: badge · BS date · AD date */}
+                              <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
+                                {isSpecialistWalkIn ? (
+                                  <span className="inline-block rounded border border-orange-200 bg-orange-50 px-1.5 py-0.5 font-body text-[10px] font-semibold text-orange-700">Specialist Walk-in</span>
+                                ) : isSpecialistOnline ? (
+                                  <span className="inline-block rounded border border-purple-200 bg-purple-50 px-1.5 py-0.5 font-body text-[10px] font-semibold text-purple-700">Specialist</span>
+                                ) : v.booking_id ? (
+                                  <span className="inline-block rounded border border-primary/30 bg-primary/5 px-1.5 py-0.5 font-body text-[10px] font-semibold text-primary">Linked to booking</span>
+                                ) : (
+                                  <span className="inline-block rounded border border-amber-300 bg-amber-50 px-1.5 py-0.5 font-body text-[10px] font-semibold text-amber-700">Walk-in</span>
+                                )}
+                                <span className="font-body text-sm font-semibold text-text-primary">{formatBS(v.visit_date_ad)}</span>
+                                <span className="font-body text-xs text-text-secondary">&middot; {formatDate(v.visit_date_ad)}</span>
+                              </div>
+                              {/* Row 2: specialist name */}
                               {linkedBooking?.specialist_name && (
-                                <span className="ml-2 font-body text-xs text-purple-600">{linkedBooking.specialist_name}</span>
+                                <p className="font-body text-sm font-semibold text-purple-700">{linkedBooking.specialist_name}</p>
                               )}
-                              {linkedBooking && (
-                                <span className="ml-2 font-body text-xs text-text-secondary">at {formatTime(linkedBooking.appointment_time)}</span>
-                              )}
-                              <span className="ml-2 font-body text-xs text-text-secondary">
-                                Treated by: {v.doctor_name_snapshot || <span className="italic">Not recorded</span>}
-                              </span>
+                              {/* Row 3: times · treated by */}
+                              <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 font-body text-xs text-text-secondary">
+                                {v.visit_time ? (
+                                  <span>Consultation: {formatTime(v.visit_time)}</span>
+                                ) : (
+                                  <span className="italic">Consultation time: Not recorded</span>
+                                )}
+                                {linkedBooking && (
+                                  <>
+                                    <span className="text-text-secondary/40">&middot;</span>
+                                    <span>Arrival: {formatTime(linkedBooking.appointment_time)}</span>
+                                  </>
+                                )}
+                                <span className="text-text-secondary/40">&middot;</span>
+                                <span>Treated by: {v.doctor_name_snapshot || <span className="italic">Not recorded</span>}</span>
+                              </div>
                             </div>
-                            <button
-                              onClick={() => openEditVisit(v)}
-                              className="rounded-md border border-border bg-white px-2.5 py-1 font-body text-xs font-semibold text-text-secondary hover:text-primary hover:border-primary/40 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
-                            >
-                              Edit
-                            </button>
+                            {canAccessPatientVisits && (
+                              <button
+                                onClick={() => openEditVisit(v)}
+                                className="flex-shrink-0 rounded-md border border-border bg-white px-2.5 py-1 font-body text-xs font-semibold text-text-secondary hover:text-primary hover:border-primary/40 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+                              >
+                                Edit
+                              </button>
+                            )}
                           </div>
                           <dl className="space-y-2 font-body text-sm">
                             {v.chief_complaint && (
@@ -1520,6 +1868,23 @@ function AdminPatientsContent() {
                     </div>
                   ) : null}
                 </div>
+
+                {/* ===== Danger Zone — owner only ===== */}
+                {hasRole("owner") && (
+                  <div className="rounded-2xl border border-red-200 bg-red-50 p-6 shadow-sm">
+                    <h2 className="font-heading text-base font-bold text-red-800 mb-1">Danger Zone</h2>
+                    <p className="font-body text-xs text-red-700 mb-4">Destructive actions — visible to owner only. These cannot be undone.</p>
+                    <button
+                      onClick={handleDeletePatientOpen}
+                      className="inline-flex items-center gap-2 rounded-lg border border-red-400 bg-white px-4 py-2 font-body text-sm font-semibold text-red-700 hover:bg-red-100 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-red-500"
+                    >
+                      <svg className="h-4 w-4" fill="none" stroke="currentColor" strokeWidth={2} viewBox="0 0 24 24">
+                        <path strokeLinecap="round" strokeLinejoin="round" d="M14.74 9l-.346 9m-4.788 0L9.26 9m9.968-3.21c.342.052.682.107 1.022.166m-1.022-.165L18.16 19.673a2.25 2.25 0 01-2.244 2.077H8.084a2.25 2.25 0 01-2.244-2.077L4.772 5.79m14.456 0a48.108 48.108 0 00-3.478-.397m-12 .562c.34-.059.68-.114 1.022-.165m0 0a48.11 48.11 0 013.478-.397m7.5 0v-.916c0-1.18-.91-2.164-2.09-2.201a51.964 51.964 0 00-3.32 0c-1.18.037-2.09 1.022-2.09 2.201v.916m7.5 0a48.667 48.667 0 00-7.5 0" />
+                      </svg>
+                      Delete Patient
+                    </button>
+                  </div>
+                )}
               </div>
             )}
           </div>
@@ -1553,9 +1918,18 @@ function AdminPatientsContent() {
               </button>
             </div>
             <div className="space-y-4">
-              <div>
-                <label htmlFor="edit-visit-date" className="block font-body text-sm font-semibold text-text-secondary mb-1">Visit Date <span className="text-danger">*</span></label>
-                <input id="edit-visit-date" type="date" value={editDate} onChange={(e) => setEditDate(e.target.value)} disabled={savingEdit} className="w-full rounded-lg border border-border bg-white px-3 py-2 font-body text-sm text-text-primary focus:border-primary focus:outline-none focus:ring-2 focus:ring-primary disabled:opacity-50" />
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label htmlFor="edit-visit-date" className="block font-body text-sm font-semibold text-text-secondary mb-1">Visit Date <span className="text-danger">*</span></label>
+                  <input id="edit-visit-date" type="date" value={editDate} onChange={(e) => setEditDate(e.target.value)} disabled={savingEdit} className="w-full rounded-lg border border-border bg-white px-3 py-2 font-body text-sm text-text-primary focus:border-primary focus:outline-none focus:ring-2 focus:ring-primary disabled:opacity-50" />
+                </div>
+                <div>
+                  <label htmlFor="edit-visit-time" className="block font-body text-sm font-semibold text-text-secondary mb-1">Visit Time</label>
+                  <input id="edit-visit-time" type="time" value={editTime} onChange={(e) => setEditTime(e.target.value)} disabled={savingEdit} className="w-full rounded-lg border border-border bg-white px-3 py-2 font-body text-sm text-text-primary focus:border-primary focus:outline-none focus:ring-2 focus:ring-primary disabled:opacity-50" />
+                  {editIsExistingNullTime && !editTime && (
+                    <p className="mt-0.5 font-body text-xs text-text-secondary">Consultation time was not recorded. Set if known.</p>
+                  )}
+                </div>
               </div>
               <div>
                 <label htmlFor="edit-visit-complaint" className="block font-body text-sm font-semibold text-text-secondary mb-1">Problem / Reason</label>
@@ -1642,14 +2016,57 @@ function AdminPatientsContent() {
               </div>
             ) : (
               <>
-                <div className="space-y-4">
-                  <div>
-                    <label htmlFor="bk-checkup-date" className="block font-body text-sm font-semibold text-text-secondary mb-1">Visit Date <span className="text-danger">*</span></label>
-                    <input id="bk-checkup-date" type="date" value={checkupDate} onChange={(e) => setCheckupDate(e.target.value)} disabled={savingCheckup} className="w-full rounded-lg border border-border bg-white px-3 py-2 font-body text-sm text-text-primary focus:border-primary focus:outline-none focus:ring-2 focus:ring-primary disabled:opacity-50" />
+                {confirmBlankOverwrite ? (
+                  <div className="rounded-xl border border-amber-300 bg-amber-50 p-4 space-y-3">
+                    <p className="font-body text-sm font-semibold text-amber-800">Clear all clinical fields?</p>
+                    <p className="font-body text-xs text-amber-700">This visit previously had clinical notes. All content will be erased. This cannot be undone.</p>
+                    <div className="flex gap-2">
+                      <button
+                        onClick={() => submitCheckupFromBooking(false)}
+                        disabled={savingCheckup}
+                        className="inline-flex items-center gap-1.5 rounded-lg bg-amber-600 px-4 py-2 font-body text-sm font-semibold text-white hover:bg-amber-700 transition-colors disabled:opacity-50"
+                      >
+                        {savingCheckup ? "Saving…" : "Yes, clear and save"}
+                      </button>
+                      <button
+                        onClick={() => setConfirmBlankOverwrite(false)}
+                        disabled={savingCheckup}
+                        className="rounded-lg border border-border bg-white px-4 py-2 font-body text-sm font-semibold text-text-primary hover:bg-bg-light transition-colors disabled:opacity-50"
+                      >
+                        Keep my edits
+                      </button>
+                    </div>
+                  </div>
+                ) : (
+                <><div className="space-y-4">
+                  {!checkupIsExistingVisit && (
+                    <p className="font-body text-xs text-text-secondary">Enter at least one clinical detail.</p>
+                  )}
+                  <div className="grid grid-cols-2 gap-3">
+                    <div>
+                      <label htmlFor="bk-checkup-date" className="block font-body text-sm font-semibold text-text-secondary mb-1">Visit Date <span className="text-danger">*</span></label>
+                      <input id="bk-checkup-date" type="date" value={checkupDate} onChange={(e) => setCheckupDate(e.target.value)} disabled={savingCheckup} className="w-full rounded-lg border border-border bg-white px-3 py-2 font-body text-sm text-text-primary focus:border-primary focus:outline-none focus:ring-2 focus:ring-primary disabled:opacity-50" />
+                    </div>
+                    <div>
+                      <label htmlFor="bk-checkup-time" className="block font-body text-sm font-semibold text-text-secondary mb-1">Visit Time</label>
+                      <input id="bk-checkup-time" type="time" value={checkupTime} onChange={(e) => setCheckupTime(e.target.value)} disabled={savingCheckup} className="w-full rounded-lg border border-border bg-white px-3 py-2 font-body text-sm text-text-primary focus:border-primary focus:outline-none focus:ring-2 focus:ring-primary disabled:opacity-50" />
+                      {checkupIsExistingVisit && !checkupTime ? (
+                        <p className="mt-0.5 font-body text-xs text-text-secondary">Consultation time was not recorded. Set if known.</p>
+                      ) : !checkupIsExistingVisit ? (
+                        <p className="mt-0.5 font-body text-xs text-text-secondary">Defaults to now. Adjust if needed.</p>
+                      ) : null}
+                    </div>
+                  </div>
+                  <div className="rounded-lg border border-border bg-bg-light px-3 py-2.5">
+                    <p className="font-body text-xs font-semibold text-text-secondary">Reason provided at booking</p>
+                    <p className="mt-0.5 font-body text-sm text-text-primary">{checkupBookingReason || "Not recorded."}</p>
                   </div>
                   <div>
-                    <label htmlFor="bk-checkup-complaint" className="block font-body text-sm font-semibold text-text-secondary mb-1">Problem / Reason</label>
+                    <label htmlFor="bk-checkup-complaint" className="block font-body text-sm font-semibold text-text-secondary mb-1">Clinical Problem / Chief Complaint</label>
                     <input id="bk-checkup-complaint" type="text" value={checkupComplaint} onChange={(e) => setCheckupComplaint(e.target.value)} disabled={savingCheckup} className="w-full rounded-lg border border-border bg-white px-3 py-2 font-body text-sm text-text-primary focus:border-primary focus:outline-none focus:ring-2 focus:ring-primary disabled:opacity-50" />
+                    {!checkupIsExistingVisit && (
+                      <p className="mt-0.5 font-body text-xs text-text-secondary">Prefilled from the booking reason. Edit if the clinical assessment differs.</p>
+                    )}
                   </div>
                   <div>
                     <label htmlFor="bk-checkup-notes" className="block font-body text-sm font-semibold text-text-secondary mb-1">Doctor Notes</label>
@@ -1668,6 +2085,9 @@ function AdminPatientsContent() {
                     <input id="bk-checkup-condition" type="text" value={checkupCondition} onChange={(e) => setCheckupCondition(e.target.value)} disabled={savingCheckup} placeholder="e.g. Improving, Stable" className="w-full rounded-lg border border-border bg-white px-3 py-2 font-body text-sm text-text-primary placeholder:text-text-secondary/60 focus:border-primary focus:outline-none focus:ring-2 focus:ring-primary disabled:opacity-50" />
                   </div>
                 </div>
+                {checkupClinicalError && (
+                  <p className="mt-3 font-body text-xs text-danger" role="alert">{checkupClinicalError}</p>
+                )}
                 {checkupError && (
                   <div className="mt-4 rounded-lg border border-danger/40 bg-danger/10 px-4 py-3">
                     <p className="font-body text-sm text-danger">{checkupError}</p>
@@ -1696,6 +2116,8 @@ function AdminPatientsContent() {
                     Cancel
                   </button>
                 </div>
+                </>
+                )}
               </>
             )}
           </div>
@@ -1955,6 +2377,107 @@ function AdminPatientsContent() {
               )}
             </dl>
 
+            {/* Payment Section */}
+            <div className="mb-4 rounded-lg border border-border bg-bg-light p-3 space-y-3">
+              <p className="font-body text-xs font-semibold uppercase tracking-wider text-text-secondary">Payment</p>
+              {viewBooking.booking_reference && (
+                <div className="flex gap-3 text-sm">
+                  <span className="font-semibold text-text-secondary w-24 flex-shrink-0">Reference</span>
+                  <span className="font-mono text-xs text-text-primary bg-white border border-border rounded px-2 py-0.5">{viewBooking.booking_reference}</span>
+                </div>
+              )}
+              <div className="flex items-center gap-3 text-sm">
+                <span className="font-semibold text-text-secondary w-24 flex-shrink-0">Status</span>
+                <select
+                  value={viewBooking.payment_status ?? "unpaid"}
+                  onChange={(e) => updatePayment(viewBooking.id, { payment_status: e.target.value })}
+                  disabled={paymentSaving}
+                  className="rounded-lg border border-border bg-white px-3 py-1.5 font-body text-sm text-text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary disabled:opacity-60"
+                >
+                  <option value="unpaid">Unpaid</option>
+                  <option value="pending">Pending</option>
+                  <option value="paid">Paid</option>
+                  <option value="failed">Failed</option>
+                  <option value="refunded">Refunded</option>
+                </select>
+              </div>
+              {!paymentEditOpen && (
+                <button
+                  onClick={() => {
+                    setPaymentAmtInput(viewBooking.paid_amount != null ? String(viewBooking.paid_amount) : "");
+                    setPaymentRefInput(viewBooking.payment_reference ?? "");
+                    setPaymentNoteInput(viewBooking.payment_note ?? "");
+                    setPaymentEditOpen(true);
+                  }}
+                  className="font-body text-xs text-primary hover:underline"
+                >
+                  {viewBooking.paid_amount || viewBooking.payment_reference || viewBooking.payment_note ? "Edit payment details" : "+ Add payment details"}
+                </button>
+              )}
+              {paymentEditOpen && (
+                <div className="space-y-2">
+                  <input
+                    type="number"
+                    min="0"
+                    step="0.01"
+                    placeholder="Paid amount (NPR)"
+                    value={paymentAmtInput}
+                    onChange={(e) => setPaymentAmtInput(e.target.value)}
+                    className="w-full rounded-lg border border-border bg-white px-3 py-1.5 font-body text-sm text-text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+                  />
+                  <input
+                    type="text"
+                    placeholder="Payment / transaction reference"
+                    value={paymentRefInput}
+                    onChange={(e) => setPaymentRefInput(e.target.value)}
+                    className="w-full rounded-lg border border-border bg-white px-3 py-1.5 font-body text-sm text-text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+                  />
+                  <textarea
+                    placeholder="Payment note (optional)"
+                    value={paymentNoteInput}
+                    onChange={(e) => setPaymentNoteInput(e.target.value)}
+                    rows={2}
+                    className="w-full rounded-lg border border-border bg-white px-3 py-1.5 font-body text-sm text-text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary resize-none"
+                  />
+                  <div className="flex gap-2">
+                    <button
+                      onClick={async () => {
+                        await updatePayment(viewBooking.id, {
+                          paid_amount: paymentAmtInput.trim() ? parseFloat(paymentAmtInput) : null,
+                          payment_reference: paymentRefInput.trim() || null,
+                          payment_note: paymentNoteInput.trim() || null,
+                        });
+                        setPaymentEditOpen(false);
+                      }}
+                      disabled={paymentSaving}
+                      className="rounded-lg bg-primary px-4 py-1.5 font-body text-xs font-semibold text-white hover:bg-primary/90 transition-colors disabled:opacity-60"
+                    >
+                      {paymentSaving ? "Saving…" : "Save Details"}
+                    </button>
+                    <button
+                      onClick={() => setPaymentEditOpen(false)}
+                      className="rounded-lg border border-border bg-white px-4 py-1.5 font-body text-xs font-semibold text-text-primary hover:bg-bg-light transition-colors"
+                    >
+                      Cancel
+                    </button>
+                  </div>
+                </div>
+              )}
+              {viewBooking.paid_amount != null && !paymentEditOpen && (
+                <div className="flex gap-3 text-sm"><span className="font-semibold text-text-secondary w-24 flex-shrink-0">Paid Amt.</span><span className="text-text-primary">NPR {viewBooking.paid_amount}</span></div>
+              )}
+              {viewBooking.payment_reference && !paymentEditOpen && (
+                <div className="flex gap-3 text-sm"><span className="font-semibold text-text-secondary w-24 flex-shrink-0">Txn. Ref.</span><span className="text-text-primary">{viewBooking.payment_reference}</span></div>
+              )}
+              {viewBooking.payment_note && !paymentEditOpen && (
+                <div className="flex gap-3 text-sm"><span className="font-semibold text-text-secondary w-24 flex-shrink-0">Note</span><span className="text-text-primary">{viewBooking.payment_note}</span></div>
+              )}
+              {viewBooking.paid_at && (
+                <div className="flex gap-3 text-sm"><span className="font-semibold text-text-secondary w-24 flex-shrink-0">Paid At</span><span className="text-text-primary">{new Date(viewBooking.paid_at).toLocaleString("en-GB", { day: "numeric", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit" })}</span></div>
+              )}
+              {paymentError && <p className="font-body text-xs text-danger">{paymentError}</p>}
+            </div>
+
             {viewBookingError && (
               <div className="mb-4 rounded-lg border border-danger/40 bg-danger/10 px-4 py-3">
                 <p className="font-body text-sm text-danger">{viewBookingError}</p>
@@ -1998,8 +2521,8 @@ function AdminPatientsContent() {
                   </>
                 )}
 
-                {/* Completed: View/Edit Visit */}
-                {viewBooking.status === "completed" && patientVisits.some((v) => v.booking_id === viewBooking.id) && (
+                {/* Completed: View/Edit Visit (only with patient_visits for linked specialists) */}
+                {canAccessPatientVisits && viewBooking.status === "completed" && patientVisits.some((v) => v.booking_id === viewBooking.id) && (
                   <button
                     onClick={() => {
                       const visit = patientVisits.find((v) => v.booking_id === viewBooking.id);
@@ -2206,8 +2729,8 @@ function AdminPatientsContent() {
               </div>
             </div>
 
-            {/* Toggle walk-in visit */}
-            {!apAddVisit && (
+            {/* Toggle walk-in visit (only with patient_visits for linked specialists) */}
+            {!apAddVisit && canAccessPatientVisits && (
               <button
                 onClick={() => { setApAddVisit(true); setApVisitDate(todayAD()); }}
                 disabled={savingNewPatient}
@@ -2233,13 +2756,34 @@ function AdminPatientsContent() {
                     Remove
                   </button>
                 </div>
+                <p className="font-body text-xs text-text-secondary">Enter at least one clinical detail.</p>
                 <div>
                   <label htmlFor="ap-v-date" className="block font-body text-sm font-semibold text-text-secondary mb-1">Visit Date <span className="text-danger">*</span></label>
                   <input id="ap-v-date" type="date" value={apVisitDate} onChange={(e) => setApVisitDate(e.target.value)} disabled={savingNewPatient} className="w-full rounded-lg border border-border bg-white px-3 py-2 font-body text-sm text-text-primary focus:border-primary focus:outline-none focus:ring-2 focus:ring-primary disabled:opacity-50" />
                 </div>
                 <div>
-                  <label htmlFor="ap-v-complaint" className="block font-body text-sm font-semibold text-text-secondary mb-1">Problem / Reason for Visit</label>
-                  <input id="ap-v-complaint" type="text" value={apVisitComplaint} onChange={(e) => setApVisitComplaint(e.target.value)} disabled={savingNewPatient} placeholder="e.g. Headache, follow-up" className="w-full rounded-lg border border-border bg-white px-3 py-2 font-body text-sm text-text-primary placeholder:text-text-secondary/60 focus:border-primary focus:outline-none focus:ring-2 focus:ring-primary disabled:opacity-50" />
+                  <label htmlFor="ap-v-complaint" className="block font-body text-sm font-semibold text-text-secondary mb-1">
+                    Problem / Reason for Visit <span className="text-danger" aria-hidden="true">*</span>
+                  </label>
+                  <input
+                    id="ap-v-complaint"
+                    type="text"
+                    value={apVisitComplaint}
+                    onChange={(e) => {
+                      setApVisitComplaint(e.target.value);
+                      if (apVisitProblemError) setApVisitProblemError(null);
+                      if (e.target.value.trim() && apVisitClinicalError) setApVisitClinicalError(null);
+                    }}
+                    disabled={savingNewPatient}
+                    placeholder="e.g. Headache, follow-up"
+                    aria-required="true"
+                    aria-invalid={!!apVisitProblemError}
+                    aria-describedby={apVisitProblemError ? "ap-v-complaint-error" : undefined}
+                    className={`w-full rounded-lg border bg-white px-3 py-2 font-body text-sm text-text-primary placeholder:text-text-secondary/60 focus:outline-none focus:ring-2 disabled:opacity-50 ${apVisitProblemError ? "border-red-400 focus:ring-red-400" : "border-border focus:border-primary focus:ring-primary"}`}
+                  />
+                  {apVisitProblemError && (
+                    <p id="ap-v-complaint-error" className="mt-1 font-body text-xs text-danger" role="alert">{apVisitProblemError}</p>
+                  )}
                 </div>
                 <div>
                   <label htmlFor="ap-v-notes" className="block font-body text-sm font-semibold text-text-secondary mb-1">Doctor Notes</label>
@@ -2257,6 +2801,9 @@ function AdminPatientsContent() {
                   <label htmlFor="ap-v-condition" className="block font-body text-sm font-semibold text-text-secondary mb-1">Condition / Status</label>
                   <input id="ap-v-condition" type="text" value={apVisitCondition} onChange={(e) => setApVisitCondition(e.target.value)} disabled={savingNewPatient} placeholder="e.g. Improving, Stable" className="w-full rounded-lg border border-border bg-white px-3 py-2 font-body text-sm text-text-primary placeholder:text-text-secondary/60 focus:border-primary focus:outline-none focus:ring-2 focus:ring-primary disabled:opacity-50" />
                 </div>
+                {apVisitClinicalError && (
+                  <p className="font-body text-xs text-danger" role="alert">{apVisitClinicalError}</p>
+                )}
               </div>
             )}
 
@@ -2380,6 +2927,177 @@ function AdminPatientsContent() {
           </div>
         </div>
       )}
+      {/* ===== Delete Patient Modal ===== */}
+      {deletePatientOpen && selectedPatient && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4"
+          onClick={() => !deletePatientDeleting && setDeletePatientOpen(false)}
+          role="dialog"
+          aria-modal="true"
+          aria-label="Delete patient"
+        >
+          <div
+            className="w-full max-w-md rounded-2xl border border-border bg-white p-6 shadow-xl"
+            onClick={(e) => e.stopPropagation()}
+          >
+            {/* Safe Delete confirmation */}
+            {deletePatientMode === "safe" && (
+              <>
+                <div className="flex items-center justify-between mb-4">
+                  <h2 className="font-heading text-lg font-bold text-text-primary">Delete Patient</h2>
+                  <button
+                    onClick={() => setDeletePatientOpen(false)}
+                    disabled={deletePatientDeleting}
+                    aria-label="Close"
+                    className="rounded-lg p-1 text-text-secondary hover:bg-bg-light transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary disabled:opacity-50"
+                  >
+                    <svg className="h-5 w-5" fill="none" stroke="currentColor" strokeWidth={2} viewBox="0 0 24 24">
+                      <path strokeLinecap="round" strokeLinejoin="round" d="M6 18L18 6M6 6l12 12" />
+                    </svg>
+                  </button>
+                </div>
+                <div className="mb-4 rounded-xl border border-green-200 bg-green-50 px-4 py-3">
+                  <p className="font-body text-sm font-semibold text-green-800">This patient has no protected clinical or financial history.</p>
+                  <p className="font-body text-xs text-green-700 mt-1">All linked cancelled bookings and the patient record will be permanently removed.</p>
+                </div>
+                <div className="mb-4 space-y-1 font-body text-sm text-text-secondary">
+                  <p><span className="font-semibold text-text-primary">{selectedPatient.name}</span> · {selectedPatient.phone}</p>
+                  <p>{patientBookings.length} booking{patientBookings.length !== 1 ? "s" : ""} · {patientVisits.length} visit{patientVisits.length !== 1 ? "s" : ""}</p>
+                </div>
+                <div className="mb-4">
+                  <label htmlFor="delete-confirm-input" className="block font-body text-sm font-semibold text-text-secondary mb-1">
+                    Type <span className="font-mono font-bold text-danger">DELETE</span> to confirm
+                  </label>
+                  <input
+                    id="delete-confirm-input"
+                    type="text"
+                    value={deletePatientConfirmText}
+                    onChange={(e) => setDeletePatientConfirmText(e.target.value)}
+                    disabled={deletePatientDeleting}
+                    placeholder="DELETE"
+                    className="w-full rounded-lg border border-border bg-white px-3 py-2 font-body text-sm text-text-primary placeholder:text-text-secondary/40 focus:border-danger focus:outline-none focus:ring-2 focus:ring-danger disabled:opacity-50"
+                    autoComplete="off"
+                  />
+                </div>
+                {deletePatientError && (
+                  <div className="mb-4 rounded-lg border border-danger/40 bg-danger/10 px-4 py-2">
+                    <p className="font-body text-sm text-danger">{deletePatientError}</p>
+                  </div>
+                )}
+                <div className="flex gap-2">
+                  <button
+                    onClick={handleDeletePatientConfirm}
+                    disabled={deletePatientDeleting || deletePatientConfirmText !== "DELETE"}
+                    className="inline-flex items-center gap-2 rounded-lg bg-red-600 px-4 py-2 font-body text-sm font-semibold text-white hover:bg-red-700 transition-colors disabled:opacity-50 disabled:cursor-not-allowed focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-red-500"
+                  >
+                    {deletePatientDeleting ? (
+                      <>
+                        <svg className="h-4 w-4 animate-spin" fill="none" viewBox="0 0 24 24">
+                          <circle className="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="4" />
+                          <path className="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8v8H4z" />
+                        </svg>
+                        Deleting…
+                      </>
+                    ) : "Permanently Delete Patient"}
+                  </button>
+                  <button
+                    onClick={() => setDeletePatientOpen(false)}
+                    disabled={deletePatientDeleting}
+                    className="rounded-lg border border-border bg-white px-4 py-2 font-body text-sm font-semibold text-text-primary hover:bg-bg-light transition-colors disabled:opacity-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+                  >
+                    Cancel
+                  </button>
+                </div>
+              </>
+            )}
+
+            {/* Force Delete confirmation */}
+            {deletePatientMode === "force" && (
+              <>
+                <div className="flex items-center justify-between mb-4">
+                  <h2 className="font-heading text-lg font-bold text-red-800">Force Delete</h2>
+                  <button
+                    onClick={() => setDeletePatientOpen(false)}
+                    disabled={deletePatientDeleting}
+                    aria-label="Close"
+                    className="rounded-lg p-1 text-text-secondary hover:bg-bg-light transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary disabled:opacity-50"
+                  >
+                    <svg className="h-5 w-5" fill="none" stroke="currentColor" strokeWidth={2} viewBox="0 0 24 24">
+                      <path strokeLinecap="round" strokeLinejoin="round" d="M6 18L18 6M6 6l12 12" />
+                    </svg>
+                  </button>
+                </div>
+                <div className="mb-4 rounded-xl border border-red-400 bg-red-100 px-4 py-3">
+                  <p className="font-body text-sm font-bold text-red-900">This Cannot Be Undone</p>
+                  <p className="font-body text-xs text-red-800 mt-1">
+                    This patient has records that would normally prevent deletion. Force Delete will permanently remove all linked bookings, visit history, payment records, and receipt tokens. Receipt URLs will stop working.
+                  </p>
+                </div>
+                {deletePatientSummary ? (
+                  <div className="mb-4 rounded-xl border border-red-200 bg-white px-4 py-3 space-y-1 font-body text-sm">
+                    <p className="font-semibold text-text-primary">{selectedPatient.name} · {selectedPatient.phone}</p>
+                    <p className="text-text-secondary">{deletePatientSummary.bookings} booking{deletePatientSummary.bookings !== 1 ? "s" : ""}</p>
+                    <p className="text-text-secondary">{deletePatientSummary.visits} clinical visit{deletePatientSummary.visits !== 1 ? "s" : ""}</p>
+                    {deletePatientSummary.protected_bookings > 0 && (
+                      <p className="text-red-700">{deletePatientSummary.protected_bookings} paid / protected booking{deletePatientSummary.protected_bookings !== 1 ? "s" : ""}</p>
+                    )}
+                  </div>
+                ) : (
+                  <div className="mb-4 space-y-1 font-body text-sm text-text-secondary">
+                    <p><span className="font-semibold text-text-primary">{selectedPatient.name}</span> · {selectedPatient.phone}</p>
+                    <p>{patientBookings.length} booking{patientBookings.length !== 1 ? "s" : ""} · {patientVisits.length} visit{patientVisits.length !== 1 ? "s" : ""}</p>
+                  </div>
+                )}
+                <div className="mb-4">
+                  <label htmlFor="force-delete-confirm-input" className="block font-body text-sm font-semibold text-text-secondary mb-1">
+                    Type <span className="font-mono font-bold text-red-700">FORCE DELETE</span> to confirm
+                  </label>
+                  <input
+                    id="force-delete-confirm-input"
+                    type="text"
+                    value={deletePatientConfirmText}
+                    onChange={(e) => setDeletePatientConfirmText(e.target.value)}
+                    disabled={deletePatientDeleting}
+                    placeholder="FORCE DELETE"
+                    className="w-full rounded-lg border border-red-300 bg-white px-3 py-2 font-body text-sm text-text-primary placeholder:text-text-secondary/40 focus:border-red-500 focus:outline-none focus:ring-2 focus:ring-red-500 disabled:opacity-50"
+                    autoComplete="off"
+                  />
+                </div>
+                {deletePatientError && (
+                  <div className="mb-4 rounded-lg border border-danger/40 bg-danger/10 px-4 py-2">
+                    <p className="font-body text-sm text-danger">{deletePatientError}</p>
+                  </div>
+                )}
+                <div className="flex gap-2">
+                  <button
+                    onClick={handleDeletePatientConfirm}
+                    disabled={deletePatientDeleting || deletePatientConfirmText !== "FORCE DELETE"}
+                    className="inline-flex items-center gap-2 rounded-lg bg-red-700 px-4 py-2 font-body text-sm font-semibold text-white hover:bg-red-800 transition-colors disabled:opacity-50 disabled:cursor-not-allowed focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-red-500"
+                  >
+                    {deletePatientDeleting ? (
+                      <>
+                        <svg className="h-4 w-4 animate-spin" fill="none" viewBox="0 0 24 24">
+                          <circle className="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="4" />
+                          <path className="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8v8H4z" />
+                        </svg>
+                        Deleting…
+                      </>
+                    ) : "Permanently Delete Patient and All Records"}
+                  </button>
+                  <button
+                    onClick={() => setDeletePatientOpen(false)}
+                    disabled={deletePatientDeleting}
+                    className="rounded-lg border border-border bg-white px-4 py-2 font-body text-sm font-semibold text-text-primary hover:bg-bg-light transition-colors disabled:opacity-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+                  >
+                    Cancel
+                  </button>
+                </div>
+              </>
+            )}
+          </div>
+        </div>
+      )}
+
     </>
   );
 }

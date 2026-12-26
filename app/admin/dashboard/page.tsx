@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState, useMemo, useCallback } from "react";
+import { useEffect, useState, useMemo, useCallback, useRef } from "react";
 import { useRouter } from "next/navigation";
 import { useStaffProfile } from "@/lib/useStaffProfile";
 import AdminAccessDenied from "@/components/AdminAccessDenied";
@@ -48,6 +48,11 @@ interface Booking {
   payment_preference: string | null;
   payment_status: string | null;
   counselling_reason: string | null;
+  booking_reference: string | null;
+  paid_amount: number | null;
+  payment_reference: string | null;
+  payment_note: string | null;
+  paid_at: string | null;
 }
 
 const CANCEL_REASON_PRESETS = [
@@ -118,6 +123,8 @@ export default function AdminDashboardPage() {
   const [updatingId, setUpdatingId] = useState<string | null>(null);
   const [updateError, setUpdateError] = useState<string | null>(null);
   const [selectedBooking, setSelectedBooking] = useState<Booking | null>(null);
+  const [selectedBookingDetail, setSelectedBookingDetail] = useState<{ receipt_token: string | null } | null>(null);
+  const bookingDetailForId = useRef<string | null>(null);
 
   const [restoreFailedIds, setRestoreFailedIds] = useState<Set<string>>(new Set());
   const [rescheduleBooking, setRescheduleBooking] = useState<Booking | null>(null);
@@ -147,13 +154,30 @@ export default function AdminDashboardPage() {
   const [savingCheckup, setSavingCheckup] = useState(false);
   const [checkupError, setCheckupError] = useState<string | null>(null);
   const [checkupSuccess, setCheckupSuccess] = useState<string | null>(null);
+  const [checkupBookingReason, setCheckupBookingReason] = useState<string | null>(null);
+
+  // Payment section state
+  const [paymentSaving, setPaymentSaving] = useState(false);
+  const [paymentError, setPaymentError] = useState<string | null>(null);
+  const [paymentEditOpen, setPaymentEditOpen] = useState(false);
+  const [paymentAmtInput, setPaymentAmtInput] = useState("");
+  const [paymentRefInput, setPaymentRefInput] = useState("");
+  const [paymentNoteInput, setPaymentNoteInput] = useState("");
 
   /* ---- Auth + Role ---- */
   useEffect(() => {
     if (staffLoading) return;
     if (noSession) { router.replace("/admin/login"); return; }
+
+    // Linked specialists should use the Specialist Bookings page instead of the
+    // generic Bookings dashboard. This protects direct URL access.
+    if (staffProfile && staffProfile.role !== "owner" && (staffProfile.specialistIds?.length ?? 0) > 0) {
+      router.replace("/admin/specialist-bookings");
+      return;
+    }
+
     setChecking(false);
-  }, [staffLoading, noSession, router]);
+  }, [staffLoading, noSession, staffProfile, router]);
 
   /* ---- Fetch bookings ---- */
   useEffect(() => {
@@ -194,7 +218,7 @@ export default function AdminDashboardPage() {
       if (filter === "completed" && b.status !== "completed")         return false;
       if (filter === "specialist" && b.booking_type !== "specialist")  return false;
       if (filter === "counselling" && b.booking_type !== "counselling")  return false;
-      if (q && !b.patient_name.toLowerCase().includes(q) && !b.patient_phone.includes(q)) return false;
+      if (q && !b.patient_name.toLowerCase().includes(q) && !b.patient_phone.includes(q) && !(b.booking_reference?.toLowerCase().includes(q))) return false;
       return true;
     });
   }, [bookings, filter, search]);
@@ -303,6 +327,41 @@ export default function AdminDashboardPage() {
     } catch { /* ignore */ }
   }, []);
 
+  /* ---- Payment update ---- */
+  const updatePayment = useCallback(async (
+    bookingId: string,
+    updates: {
+      payment_status?: string;
+      paid_amount?: number | null;
+      payment_reference?: string | null;
+      payment_note?: string | null;
+    }
+  ) => {
+    setPaymentSaving(true);
+    setPaymentError(null);
+    try {
+      const res = await adminFetch(`/api/bookings/${bookingId}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(updates),
+      });
+      const json = await res.json();
+      if (!res.ok) throw new Error(json.error || "Payment update failed");
+      // Optimistic local update
+      setBookings((cur) =>
+        cur.map((b) => b.id === bookingId ? { ...b, ...updates } : b)
+      );
+      setSelectedBooking((prev) =>
+        prev && prev.id === bookingId ? { ...prev, ...updates } : prev
+      );
+    } catch (err) {
+      setPaymentError(err instanceof Error ? err.message : "Payment update failed");
+      setTimeout(() => setPaymentError(null), 6000);
+    } finally {
+      setPaymentSaving(false);
+    }
+  }, []);
+
   /* ---- Cancel with reason: open ---- */
   const openCancel = useCallback((b: Booking) => {
     setCancelBooking(b);
@@ -310,6 +369,8 @@ export default function AdminDashboardPage() {
     setCancelCustomReason("");
     setCancelError(null);
     setSelectedBooking(null);
+    setSelectedBookingDetail(null);
+    bookingDetailForId.current = null;
   }, []);
 
   /* ---- Cancel with reason: submit ---- */
@@ -339,6 +400,7 @@ export default function AdminDashboardPage() {
   const openCheckup = useCallback(async (b: Booking) => {
     setCheckupBooking(b);
     setCheckupDate(todayAD());
+    setCheckupBookingReason(b.problem || null);
     setCheckupComplaint(b.problem || "");
     setCheckupNotes("");
     setCheckupMedicines("");
@@ -347,6 +409,8 @@ export default function AdminDashboardPage() {
     setCheckupError(null);
     setCheckupSuccess(null);
     setSelectedBooking(null);
+    setSelectedBookingDetail(null);
+    bookingDetailForId.current = null;
 
     // If a visit already exists for this booking, load it
     if (b.has_visit) {
@@ -476,14 +540,14 @@ export default function AdminDashboardPage() {
               ))}
             </div>
             <div className="relative">
-              <label htmlFor="booking-search" className="sr-only">Search by patient name or phone</label>
+              <label htmlFor="booking-search" className="sr-only">Search by patient name, phone, or booking reference</label>
               <svg className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-text-secondary pointer-events-none" fill="none" stroke="currentColor" strokeWidth={2} viewBox="0 0 24 24">
                 <path strokeLinecap="round" strokeLinejoin="round" d="M21 21l-5.197-5.197m0 0A7.5 7.5 0 105.196 5.196a7.5 7.5 0 0010.607 10.607z" />
               </svg>
               <input
                 id="booking-search"
                 type="text"
-                placeholder="Search name or phone…"
+                placeholder="Search name, phone, or reference…"
                 value={search}
                 onChange={(e) => setSearch(e.target.value)}
                 className="w-full sm:w-64 rounded-lg border border-border bg-white py-2 pl-9 pr-4 font-body text-sm text-text-primary placeholder:text-text-secondary/60 focus:border-primary focus:outline-none focus:ring-2 focus:ring-primary"
@@ -595,7 +659,17 @@ export default function AdminDashboardPage() {
                         </td>
                         <td className="px-4 py-3">
                           <button
-                            onClick={() => setSelectedBooking(b)}
+                            onClick={() => {
+                              bookingDetailForId.current = b.id;
+                              setSelectedBooking(b);
+                              setSelectedBookingDetail(null);
+                              setPaymentEditOpen(false);
+                              setPaymentError(null);
+                              adminFetch(`/api/bookings/${b.id}`)
+                                .then((r) => r.json())
+                                .then((d) => { if (d.success && d.booking && bookingDetailForId.current === b.id) setSelectedBookingDetail({ receipt_token: d.booking.receipt_token ?? null }); })
+                                .catch(() => {});
+                            }}
                             className="rounded-md bg-primary/10 border border-primary/30 px-3 py-1.5 font-body text-xs font-semibold text-primary hover:bg-primary/20 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
                           >
                             View
@@ -772,7 +846,7 @@ export default function AdminDashboardPage() {
       {selectedBooking && (
         <div
           className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4"
-          onClick={() => setSelectedBooking(null)}
+          onClick={() => { setSelectedBooking(null); setSelectedBookingDetail(null); bookingDetailForId.current = null; }}
           role="dialog"
           aria-modal="true"
           aria-label="Booking details"
@@ -784,7 +858,7 @@ export default function AdminDashboardPage() {
             <div className="flex items-center justify-between mb-4">
               <h2 className="font-heading text-lg font-bold text-text-primary">Booking Details</h2>
               <button
-                onClick={() => setSelectedBooking(null)}
+                onClick={() => { setSelectedBooking(null); setSelectedBookingDetail(null); bookingDetailForId.current = null; }}
                 aria-label="Close details"
                 className="rounded-lg p-1 text-text-secondary hover:bg-bg-light transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
               >
@@ -839,10 +913,6 @@ export default function AdminDashboardPage() {
                     <span className="font-semibold text-text-secondary w-28 flex-shrink-0">Payment Pref.</span>
                     <span className="text-text-primary">{selectedBooking.payment_preference === "pay_now" ? "Pay Now" : selectedBooking.payment_preference === "pay_later" ? "Pay Later" : selectedBooking.payment_preference === "pay_on_visit" ? "Pay on Visit" : "—"}</span>
                   </div>
-                  <div className="flex gap-3 text-sm">
-                    <span className="font-semibold text-text-secondary w-28 flex-shrink-0">Payment Status</span>
-                    <span className="text-text-primary capitalize">{selectedBooking.payment_status || "unpaid"}</span>
-                  </div>
                   {selectedBooking.counselling_reason && (
                     <div className="flex gap-3 text-sm">
                       <span className="font-semibold text-text-secondary w-28 flex-shrink-0">Brief Concern</span>
@@ -867,6 +937,112 @@ export default function AdminDashboardPage() {
               <div className="flex gap-3"><dt className="w-28 flex-shrink-0 font-semibold text-text-secondary">Created</dt><dd className="text-text-primary">{new Date(selectedBooking.created_at).toLocaleString("en-GB", { day: "numeric", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit" })}</dd></div>
             </dl>
 
+            {/* Payment Section */}
+            {hasPermission("bookings") && (
+              <div className="mt-4 rounded-lg border border-border bg-bg-light p-3 space-y-3">
+                <p className="font-body text-xs font-semibold uppercase tracking-wider text-text-secondary">Payment</p>
+                {selectedBooking.booking_reference && (
+                  <div className="flex gap-3 text-sm">
+                    <span className="font-semibold text-text-secondary w-28 flex-shrink-0">Reference</span>
+                    <span className="font-mono text-xs text-text-primary bg-white border border-border rounded px-2 py-0.5">{selectedBooking.booking_reference}</span>
+                  </div>
+                )}
+                <div className="flex items-center gap-3 text-sm">
+                  <span className="font-semibold text-text-secondary w-28 flex-shrink-0">Status</span>
+                  <select
+                    value={selectedBooking.payment_status ?? "unpaid"}
+                    onChange={(e) => updatePayment(selectedBooking.id, { payment_status: e.target.value })}
+                    disabled={paymentSaving}
+                    className="rounded-lg border border-border bg-white px-3 py-1.5 font-body text-sm text-text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary disabled:opacity-60"
+                  >
+                    <option value="unpaid">Unpaid</option>
+                    <option value="pending">Pending</option>
+                    <option value="paid">Paid</option>
+                    <option value="failed">Failed</option>
+                    <option value="refunded">Refunded</option>
+                  </select>
+                </div>
+                {/* Optional payment details */}
+                {!paymentEditOpen && (
+                  <button
+                    onClick={() => {
+                      setPaymentAmtInput(selectedBooking.paid_amount != null ? String(selectedBooking.paid_amount) : "");
+                      setPaymentRefInput(selectedBooking.payment_reference ?? "");
+                      setPaymentNoteInput(selectedBooking.payment_note ?? "");
+                      setPaymentEditOpen(true);
+                    }}
+                    className="font-body text-xs text-primary hover:underline"
+                  >
+                    {selectedBooking.paid_amount || selectedBooking.payment_reference || selectedBooking.payment_note ? "Edit payment details" : "+ Add payment details"}
+                  </button>
+                )}
+                {paymentEditOpen && (
+                  <div className="space-y-2">
+                    <input
+                      type="number"
+                      min="0"
+                      step="0.01"
+                      placeholder="Paid amount (NPR)"
+                      value={paymentAmtInput}
+                      onChange={(e) => setPaymentAmtInput(e.target.value)}
+                      className="w-full rounded-lg border border-border bg-white px-3 py-1.5 font-body text-sm text-text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+                    />
+                    <input
+                      type="text"
+                      placeholder="Payment / transaction reference"
+                      value={paymentRefInput}
+                      onChange={(e) => setPaymentRefInput(e.target.value)}
+                      className="w-full rounded-lg border border-border bg-white px-3 py-1.5 font-body text-sm text-text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+                    />
+                    <textarea
+                      placeholder="Payment note (optional)"
+                      value={paymentNoteInput}
+                      onChange={(e) => setPaymentNoteInput(e.target.value)}
+                      rows={2}
+                      className="w-full rounded-lg border border-border bg-white px-3 py-1.5 font-body text-sm text-text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary resize-none"
+                    />
+                    <div className="flex gap-2">
+                      <button
+                        onClick={async () => {
+                          await updatePayment(selectedBooking.id, {
+                            paid_amount: paymentAmtInput.trim() ? parseFloat(paymentAmtInput) : null,
+                            payment_reference: paymentRefInput.trim() || null,
+                            payment_note: paymentNoteInput.trim() || null,
+                          });
+                          setPaymentEditOpen(false);
+                        }}
+                        disabled={paymentSaving}
+                        className="rounded-lg bg-primary px-4 py-1.5 font-body text-xs font-semibold text-white hover:bg-primary/90 transition-colors disabled:opacity-60"
+                      >
+                        {paymentSaving ? "Saving…" : "Save Details"}
+                      </button>
+                      <button
+                        onClick={() => setPaymentEditOpen(false)}
+                        className="rounded-lg border border-border bg-white px-4 py-1.5 font-body text-xs font-semibold text-text-primary hover:bg-bg-light transition-colors"
+                      >
+                        Cancel
+                      </button>
+                    </div>
+                  </div>
+                )}
+                {selectedBooking.paid_amount != null && !paymentEditOpen && (
+                  <div className="flex gap-3 text-sm"><span className="font-semibold text-text-secondary w-28 flex-shrink-0">Paid Amt.</span><span className="text-text-primary">NPR {selectedBooking.paid_amount}</span></div>
+                )}
+                {selectedBooking.payment_reference && !paymentEditOpen && (
+                  <div className="flex gap-3 text-sm"><span className="font-semibold text-text-secondary w-28 flex-shrink-0">Txn. Ref.</span><span className="text-text-primary">{selectedBooking.payment_reference}</span></div>
+                )}
+                {selectedBooking.payment_note && !paymentEditOpen && (
+                  <div className="flex gap-3 text-sm"><span className="font-semibold text-text-secondary w-28 flex-shrink-0">Note</span><span className="text-text-primary">{selectedBooking.payment_note}</span></div>
+                )}
+                {selectedBooking.paid_at && (
+                  <div className="flex gap-3 text-sm"><span className="font-semibold text-text-secondary w-28 flex-shrink-0">Paid At</span><span className="text-text-primary">{new Date(selectedBooking.paid_at).toLocaleString("en-GB", { day: "numeric", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit" })}</span></div>
+                )}
+                {paymentError && (
+                  <p className="font-body text-xs text-danger">{paymentError}</p>
+                )}
+              </div>
+            )}
+
             {/* Status-specific actions */}
             <div className="mt-6 border-t border-border pt-4">
               <p className="font-body text-xs font-semibold uppercase tracking-wider text-text-secondary mb-3">Actions</p>
@@ -875,7 +1051,7 @@ export default function AdminDashboardPage() {
                 {selectedBooking.status === "pending" && hasPermission("bookings") && (
                   <>
                     <button
-                      onClick={() => { updateStatus(selectedBooking.id, "confirmed"); setSelectedBooking(null); }}
+                      onClick={() => { updateStatus(selectedBooking.id, "confirmed"); setSelectedBooking(null); setSelectedBookingDetail(null); bookingDetailForId.current = null; }}
                       disabled={updatingId !== null}
                       className="rounded-lg bg-green-50 border border-green-300 px-4 py-2 font-body text-sm font-semibold text-green-700 hover:bg-green-100 transition-colors disabled:opacity-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-green-500"
                     >
@@ -889,7 +1065,7 @@ export default function AdminDashboardPage() {
                       Cancel
                     </button>
                     <button
-                      onClick={() => { setSelectedBooking(null); openReschedule(selectedBooking); }}
+                      onClick={() => { setSelectedBooking(null); setSelectedBookingDetail(null); bookingDetailForId.current = null; openReschedule(selectedBooking); }}
                       disabled={updatingId !== null}
                       className="rounded-lg bg-blue-50 border border-blue-300 px-4 py-2 font-body text-sm font-semibold text-blue-700 hover:bg-blue-100 transition-colors disabled:opacity-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500"
                     >
@@ -912,7 +1088,7 @@ export default function AdminDashboardPage() {
                     {hasPermission("bookings") && (
                       <>
                         <button
-                          onClick={() => { setSelectedBooking(null); openReschedule(selectedBooking); }}
+                          onClick={() => { setSelectedBooking(null); setSelectedBookingDetail(null); bookingDetailForId.current = null; openReschedule(selectedBooking); }}
                           disabled={updatingId !== null}
                           className="rounded-lg bg-blue-50 border border-blue-300 px-4 py-2 font-body text-sm font-semibold text-blue-700 hover:bg-blue-100 transition-colors disabled:opacity-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500"
                         >
@@ -941,14 +1117,16 @@ export default function AdminDashboardPage() {
                 )}
 
                 {/* View Receipt */}
-                <a
-                  href={`/receipt?type=booking&id=${selectedBooking.id}`}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="rounded-lg bg-slate-100 border border-slate-200 px-4 py-2 font-body text-sm font-semibold text-primary hover:bg-slate-200 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
-                >
-                  View Receipt
-                </a>
+                {selectedBookingDetail?.receipt_token && (
+                  <a
+                    href={`/receipt?type=booking&token=${selectedBookingDetail.receipt_token}`}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="rounded-lg bg-slate-100 border border-slate-200 px-4 py-2 font-body text-sm font-semibold text-primary hover:bg-slate-200 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+                  >
+                    View Receipt
+                  </a>
+                )}
 
                 {/* View Patient Record — for any booking with patient_id */}
                 {selectedBooking.patient_id && hasPermission("patients") && (
@@ -964,7 +1142,7 @@ export default function AdminDashboardPage() {
                 {selectedBooking.status === "cancelled" && hasPermission("bookings") && (
                   <>
                     <button
-                      onClick={() => { updateStatus(selectedBooking.id, "pending"); setSelectedBooking(null); }}
+                      onClick={() => { updateStatus(selectedBooking.id, "pending"); setSelectedBooking(null); setSelectedBookingDetail(null); bookingDetailForId.current = null; }}
                       disabled={updatingId !== null}
                       className="rounded-lg bg-amber-50 border border-amber-300 px-4 py-2 font-body text-sm font-semibold text-amber-700 hover:bg-amber-100 transition-colors disabled:opacity-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-500"
                     >
@@ -972,7 +1150,7 @@ export default function AdminDashboardPage() {
                     </button>
                     {restoreFailedIds.has(selectedBooking.id) && (
                       <button
-                        onClick={() => { setSelectedBooking(null); openReschedule(selectedBooking); }}
+                        onClick={() => { setSelectedBooking(null); setSelectedBookingDetail(null); bookingDetailForId.current = null; openReschedule(selectedBooking); }}
                         disabled={updatingId !== null}
                         className="rounded-lg bg-blue-50 border border-blue-300 px-4 py-2 font-body text-sm font-semibold text-blue-700 hover:bg-blue-100 transition-colors disabled:opacity-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500"
                       >
@@ -993,7 +1171,7 @@ export default function AdminDashboardPage() {
                 )}
 
                 <button
-                  onClick={() => setSelectedBooking(null)}
+                  onClick={() => { setSelectedBooking(null); setSelectedBookingDetail(null); bookingDetailForId.current = null; }}
                   className="rounded-lg border border-border bg-white px-4 py-2 font-body text-sm font-semibold text-text-primary hover:bg-bg-light transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
                 >
                   Close
@@ -1080,8 +1258,12 @@ export default function AdminDashboardPage() {
                       className="w-full rounded-lg border border-border bg-white px-3 py-2 font-body text-sm text-text-primary focus:border-primary focus:outline-none focus:ring-2 focus:ring-primary disabled:opacity-50"
                     />
                   </div>
+                  <div className="rounded-lg border border-border bg-bg-light px-3 py-2.5">
+                    <p className="font-body text-xs font-semibold text-text-secondary">Reason provided at booking</p>
+                    <p className="mt-0.5 font-body text-sm text-text-primary">{checkupBookingReason || "Not recorded."}</p>
+                  </div>
                   <div>
-                    <label htmlFor="checkup-complaint" className="block font-body text-sm font-semibold text-text-secondary mb-1">Problem / Reason</label>
+                    <label htmlFor="checkup-complaint" className="block font-body text-sm font-semibold text-text-secondary mb-1">Clinical Problem / Chief Complaint</label>
                     <input
                       id="checkup-complaint"
                       type="text"
@@ -1090,6 +1272,9 @@ export default function AdminDashboardPage() {
                       disabled={savingCheckup}
                       className="w-full rounded-lg border border-border bg-white px-3 py-2 font-body text-sm text-text-primary focus:border-primary focus:outline-none focus:ring-2 focus:ring-primary disabled:opacity-50"
                     />
+                    {!checkupBooking.has_visit && (
+                      <p className="mt-0.5 font-body text-xs text-text-secondary">Prefilled from the booking reason. Edit if the clinical assessment differs.</p>
+                    )}
                   </div>
                   <div>
                     <label htmlFor="checkup-notes" className="block font-body text-sm font-semibold text-text-secondary mb-1">Doctor Notes</label>

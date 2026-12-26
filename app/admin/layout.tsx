@@ -24,6 +24,7 @@ function AdminLayoutInner({ children }: { children: React.ReactNode }) {
         userEmail={userEmail}
         staffRole={ready ? profile?.role ?? null : null}
         staffPermissions={ready ? profile?.permissions ?? null : null}
+        specialistIds={ready ? profile?.specialistIds ?? [] : []}
       />
       {/* Main content area */}
       <div className="lg:pl-64">

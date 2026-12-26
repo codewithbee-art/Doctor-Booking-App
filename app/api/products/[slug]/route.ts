@@ -7,10 +7,8 @@ export const dynamic = "force-dynamic";
 /*  GET /api/products/[slug]                                            */
 /*  Public: get a single active product by slug                         */
 /* ------------------------------------------------------------------ */
-export async function GET(
-  _request: NextRequest,
-  { params }: { params: { slug: string } }
-) {
+export async function GET(_request: NextRequest, props: { params: Promise<{ slug: string }> }) {
+  const params = await props.params;
   try {
     const { slug } = params;
 

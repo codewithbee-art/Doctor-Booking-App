@@ -8,10 +8,8 @@ export const dynamic = "force-dynamic";
 /*  GET /api/admin/blog/[id]                                           */
 /*  Fetch a single blog post by ID                                     */
 /* ------------------------------------------------------------------ */
-export async function GET(
-  _request: NextRequest,
-  { params }: { params: { id: string } }
-) {
+export async function GET(_request: NextRequest, props: { params: Promise<{ id: string }> }) {
+  const params = await props.params;
   const auth = await verifyAdmin(_request, { requiredPermission: "blog" });
   if (auth instanceof NextResponse) return auth;
 
