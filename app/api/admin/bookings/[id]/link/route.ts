@@ -10,10 +10,8 @@ import { verifyAdmin, isLinkedSpecialist, specialistOwnsBooking } from "@/lib/ad
  * Body:
  *   patient_id  (required, uuid)
  */
-export async function PATCH(
-  request: NextRequest,
-  { params }: { params: { id: string } }
-) {
+export async function PATCH(request: NextRequest, props: { params: Promise<{ id: string }> }) {
+  const params = await props.params;
   const auth = await verifyAdmin(request, { requiredPermission: "bookings" });
   if (auth instanceof NextResponse) return auth;
 

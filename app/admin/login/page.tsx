@@ -1,6 +1,7 @@
 "use client";
 
 import { useState } from "react";
+import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { supabase } from "@/lib/supabase";
 
@@ -128,12 +129,12 @@ export default function AdminLoginPage() {
         </form>
 
         <div className="mt-6 text-center">
-          <a
+          <Link
             href="/"
             className="font-body text-sm text-text-secondary underline underline-offset-2 hover:text-primary transition-colors"
           >
             Return to website
-          </a>
+          </Link>
         </div>
       </div>
     </main>

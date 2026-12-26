@@ -21,16 +21,13 @@ interface PaymentMethodSnapshot {
 }
 
 interface OrderReceiptData {
-  id: string;
   order_number: string;
   customer_name: string;
   customer_phone: string;
   customer_email: string | null;
   fulfillment_method: string;
   delivery_address: string | null;
-  order_status: string;
   payment_status: string;
-  payment_preference: string;
   subtotal: number;
   delivery_fee: number;
   total: number;
@@ -48,22 +45,21 @@ interface OrderReceiptData {
 }
 
 interface BookingReceiptData {
-  id: string;
   patient_name: string;
   patient_phone: string;
   patient_email: string | null;
-  problem: string;
   appointment_date_ad: string;
   appointment_date_bs: string;
   appointment_time: string;
   booking_type: string;
-  specialist_id: string | null;
-  status: string;
-  booking_reference: string | null;
+  display_reference: string;
   payment_methods_snapshot: PaymentMethodSnapshot[] | null;
   payment_status: string | null;
+  paid_amount: number | null;
+  payment_reference: string | null;
+  payment_note: string | null;
+  paid_at: string | null;
   consultation_mode: string | null;
-  payment_preference: string | null;
   created_at: string;
   specialist_name: string | null;
   specialist_specialization: string | null;
@@ -270,7 +266,7 @@ function OrderReceipt({ data }: { data: OrderReceiptData }) {
 /* ------------------------------------------------------------------ */
 
 function BookingReceipt({ data }: { data: BookingReceiptData }) {
-  const reference = data.booking_reference || data.id.slice(0, 8).toUpperCase();
+  const reference = data.display_reference;
   const typeLabel = data.booking_type === "specialist" ? "Specialist Appointment" : data.booking_type === "counselling" ? "Private Counselling" : "Appointment";
   const fee = data.consultation_fee;
 
@@ -344,23 +340,101 @@ function BookingReceipt({ data }: { data: BookingReceiptData }) {
       </div>
 
       {/* Payment status */}
-      {data.payment_status && (
-        <div className="mb-6 rounded-lg border border-slate-200 p-3 font-body text-sm">
-          <div className="flex justify-between items-center">
-            <span className="text-slate-600">Payment Status</span>
-            <span className={`rounded-full px-2.5 py-0.5 text-xs font-semibold ${
-              data.payment_status === "paid" ? "bg-green-100 text-green-800"
-              : data.payment_status === "unpaid" ? "bg-amber-100 text-amber-800"
-              : "bg-slate-100 text-slate-700"
-            }`}>
-              {data.payment_status === "paid" ? "Paid" : data.payment_status === "unpaid" ? "Unpaid" : data.payment_status}
-            </span>
-          </div>
-        </div>
-      )}
+      {(() => {
+        const ps = data.payment_status;
+        if (!ps) return null;
 
-      {/* Payment methods */}
-      {data.payment_methods_snapshot && data.payment_methods_snapshot.length > 0 && data.payment_status !== "paid" && (
+        const badge: Record<string, string> = {
+          paid:     "bg-green-100 text-green-800",
+          unpaid:   "bg-amber-100 text-amber-800",
+          pending:  "bg-blue-100 text-blue-800",
+          failed:   "bg-red-100 text-red-800",
+          refunded: "bg-purple-100 text-purple-800",
+        };
+        const label: Record<string, string> = {
+          paid:     "Paid",
+          unpaid:   "Unpaid",
+          pending:  "Pending",
+          failed:   "Failed",
+          refunded: "Refunded",
+        };
+
+        return (
+          <div className="mb-6 space-y-3">
+            {/* Status badge row */}
+            <div className="rounded-lg border border-slate-200 p-3 font-body text-sm">
+              <div className="flex justify-between items-center">
+                <span className="text-slate-600">Payment Status</span>
+                <span className={`rounded-full px-2.5 py-0.5 text-xs font-semibold ${badge[ps] ?? "bg-slate-100 text-slate-700"}`}>
+                  {label[ps] ?? ps}
+                </span>
+              </div>
+            </div>
+
+            {/* Paid: confirmation details */}
+            {ps === "paid" && (
+              <div className="rounded-lg border border-green-200 bg-green-50 p-4 font-body text-sm space-y-1">
+                <p className="font-semibold text-green-900 mb-2">Payment Confirmed</p>
+                {data.paid_amount != null && (
+                  <div className="flex justify-between">
+                    <span className="text-green-800">Amount Paid</span>
+                    <span className="font-medium text-green-900">NPR {data.paid_amount}</span>
+                  </div>
+                )}
+                {data.payment_reference && (
+                  <div className="flex justify-between">
+                    <span className="text-green-800">Transaction Reference</span>
+                    <span className="font-medium text-green-900">{data.payment_reference}</span>
+                  </div>
+                )}
+                {data.payment_note && (
+                  <div className="flex justify-between">
+                    <span className="text-green-800">Note</span>
+                    <span className="font-medium text-green-900">{data.payment_note}</span>
+                  </div>
+                )}
+                {data.paid_at && (
+                  <div className="flex justify-between">
+                    <span className="text-green-800">Paid On</span>
+                    <span className="font-medium text-green-900">
+                      {new Date(data.paid_at).toLocaleString("en-GB", { day: "numeric", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit" })}
+                    </span>
+                  </div>
+                )}
+              </div>
+            )}
+
+            {/* Pending: awaiting verification */}
+            {ps === "pending" && (
+              <div className="rounded-lg border border-blue-200 bg-blue-50 p-4 font-body text-sm text-blue-800">
+                <p className="font-semibold mb-1">Awaiting Payment Verification</p>
+                <p>Your payment has been received and is currently being verified by our clinic team. You will be notified once confirmed.</p>
+              </div>
+            )}
+
+            {/* Failed: show instructions for retry */}
+            {ps === "failed" && (
+              <div className="rounded-lg border border-red-200 bg-red-50 p-4 font-body text-sm text-red-800">
+                <p className="font-semibold mb-1">Payment Failed</p>
+                <p>Your payment could not be processed. Please try again using the payment details below, or contact the clinic for assistance.</p>
+              </div>
+            )}
+
+            {/* Refunded: confirmation */}
+            {ps === "refunded" && (
+              <div className="rounded-lg border border-purple-200 bg-purple-50 p-4 font-body text-sm text-purple-800">
+                <p className="font-semibold mb-1">Payment Refunded</p>
+                {data.payment_note && <p>{data.payment_note}</p>}
+                {!data.payment_note && <p>A refund has been issued for this booking. Please contact the clinic if you have not received it.</p>}
+              </div>
+            )}
+          </div>
+        );
+      })()}
+
+      {/* Payment methods — shown only when patient needs to act (unpaid or failed) */}
+      {data.payment_methods_snapshot && data.payment_methods_snapshot.length > 0 &&
+        (data.payment_status === "unpaid" || data.payment_status === "failed" || !data.payment_status) && (
         <PaymentMethodsDisplay methods={data.payment_methods_snapshot} reference={reference} />
       )}
 
@@ -380,7 +454,7 @@ function BookingReceipt({ data }: { data: BookingReceiptData }) {
 function ReceiptContent() {
   const searchParams = useSearchParams();
   const type = searchParams.get("type") as "order" | "booking" | null;
-  const id = searchParams.get("id");
+  const token = searchParams.get("token");
 
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -388,19 +462,22 @@ function ReceiptContent() {
   const [bookingData, setBookingData] = useState<BookingReceiptData | null>(null);
 
   useEffect(() => {
-    if (!type || !id) {
+    if (!type || !token) {
       setError("Invalid receipt link.");
       setLoading(false);
       return;
     }
-    (async () => {
+
+    const doFetch = async () => {
+      setLoading(true);
       try {
-        const res = await fetch(`/api/receipt?type=${type}&id=${id}`);
+        const res = await fetch(`/api/receipt?type=${type}&token=${token}`);
         const json = await res.json();
         if (!json.success) {
           setError(json.error || "Receipt not found.");
           return;
         }
+        setError(null);
         if (json.receipt_type === "order") setOrderData(json.data);
         if (json.receipt_type === "booking") setBookingData(json.data);
       } catch {
@@ -408,8 +485,16 @@ function ReceiptContent() {
       } finally {
         setLoading(false);
       }
-    })();
-  }, [type, id]);
+    };
+
+    doFetch();
+
+    const onVisibilityChange = () => {
+      if (document.visibilityState === "visible") doFetch();
+    };
+    document.addEventListener("visibilitychange", onVisibilityChange);
+    return () => document.removeEventListener("visibilitychange", onVisibilityChange);
+  }, [type, token]);
 
   if (loading) {
     return (

@@ -127,6 +127,7 @@ export interface Booking {
   paid_amount: number | null;
   payment_note: string | null;
   paid_at: string | null;
+  receipt_token: string;
   created_at: string;
   updated_at: string;
 }
@@ -212,6 +213,7 @@ export interface Order {
   paid_amount: number | null;
   payment_note: string | null;
   paid_at: string | null;
+  receipt_token: string;
   created_at: string;
   updated_at: string;
 }

@@ -14,6 +14,7 @@ interface ShopProduct {
   sale_price: number | null;
   image_url: string | null;
   image_alt: string | null;
+  stock_quantity: number;
   stock_status: string;
   is_featured: boolean;
   requires_consultation: boolean;

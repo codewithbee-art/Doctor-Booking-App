@@ -79,8 +79,8 @@ function paymentMethodsHtml(
   return html;
 }
 
-function receiptButton(type: "order" | "booking", id: string): string {
-  const url = `${SITE_URL}/receipt?type=${type}&id=${id}`;
+function receiptButton(type: "order" | "booking", token: string): string {
+  const url = `${SITE_URL}/receipt?type=${type}&token=${token}`;
   return `
     <div style="text-align:center;margin:24px 0;">
       <a href="${url}" style="display:inline-block;background:#1e40af;color:#ffffff;text-decoration:none;padding:12px 24px;border-radius:8px;font-weight:bold;font-size:14px;">View Receipt</a>
@@ -117,7 +117,7 @@ function layoutWrap(content: string): string {
 /* ------------------------------------------------------------------ */
 
 export interface OrderEmailData {
-  orderId: string;
+  receiptToken: string;
   orderNumber: string;
   customerName: string;
   customerPhone: string;
@@ -186,7 +186,7 @@ export function orderCustomerHtml(d: OrderEmailData): string {
 
     ${paymentMethodsHtml(d.paymentMethodsSnapshot, d.orderNumber)}
 
-    ${receiptButton("order", d.orderId)}
+    ${receiptButton("order", d.receiptToken)}
   `;
   return layoutWrap(content);
 }
@@ -202,7 +202,7 @@ export function orderCustomerText(d: OrderEmailData): string {
   text += `\nSubtotal: NPR ${d.subtotal}\nTotal: NPR ${d.total}\n`;
   if (d.fulfillmentMethod === "delivery") text += `\nNote: Please do not pay until admin confirms delivery fee and final total.\n`;
   if (d.hasConsultationItems) text += `\nNote: Your order contains items that require consultation review. Please do not pay until consultation review and admin confirmation.\n`;
-  text += `\nReceipt: ${SITE_URL}/receipt?type=order&id=${d.orderId}\n`;
+  text += `\nReceipt: ${SITE_URL}/receipt?type=order&token=${d.receiptToken}\n`;
   text += `\nPlease include your reference number ${d.orderNumber} in the payment remarks.\nPayment is confirmed only after verification by our clinic team.\n`;
   return text;
 }
@@ -237,7 +237,7 @@ export function orderAdminHtml(d: OrderEmailData): string {
     <ul style="padding-left:20px;">${itemsList}</ul>
 
     ${adminLink("/admin/orders", "View in Admin Panel")}
-    ${receiptButton("order", d.orderId)}
+    ${receiptButton("order", d.receiptToken)}
   `;
   return layoutWrap(content);
 }
@@ -260,7 +260,7 @@ export function orderAdminText(d: OrderEmailData): string {
 /* ------------------------------------------------------------------ */
 
 export interface BookingEmailData {
-  bookingId: string;
+  receiptToken: string;
   bookingReference: string;
   patientName: string;
   patientPhone: string;
@@ -307,7 +307,7 @@ export function bookingPatientHtml(d: BookingEmailData): string {
     ${detailsHtml}
     ${isCounselling ? `<p style="font-size:13px;color:#64748b;margin:8px 0;">Your booking details are kept confidential. The clinic team will confirm your appointment.</p>` : ""}
     ${paymentMethodsHtml(d.paymentMethodsSnapshot, d.bookingReference)}
-    ${receiptButton("booking", d.bookingId)}
+    ${receiptButton("booking", d.receiptToken)}
   `;
   return layoutWrap(content);
 }
@@ -321,7 +321,7 @@ export function bookingPatientText(d: BookingEmailData): string {
   text += `Time: ${formatTime(d.appointmentTime)}\n`;
   if (isCounselling) text += `Mode: ${modeLabel(d.consultationMode)}\n`;
   text += `Status: Pending Confirmation\n`;
-  text += `\nReceipt: ${SITE_URL}/receipt?type=booking&id=${d.bookingId}\n`;
+  text += `\nReceipt: ${SITE_URL}/receipt?type=booking&token=${d.receiptToken}\n`;
   if (d.bookingReference) {
     text += `\nPlease include your reference number ${d.bookingReference} in payment remarks.\n`;
     text += `Payment is confirmed only after verification by our clinic team.\n`;
@@ -377,7 +377,7 @@ export function bookingAdminText(d: BookingEmailData): string {
 /* ------------------------------------------------------------------ */
 
 export interface SpecialistBookingEmailData {
-  bookingId: string;
+  receiptToken: string;
   bookingReference: string;
   patientName: string;
   patientPhone: string;
@@ -412,7 +412,7 @@ export function specialistPatientHtml(d: SpecialistBookingEmailData): string {
     </div>
 
     ${paymentMethodsHtml(d.paymentMethodsSnapshot, d.bookingReference)}
-    ${receiptButton("booking", d.bookingId)}
+    ${receiptButton("booking", d.receiptToken)}
   `;
   return layoutWrap(content);
 }
@@ -427,7 +427,7 @@ export function specialistPatientText(d: SpecialistBookingEmailData): string {
   text += `Date: ${d.appointmentDateBs} (${formatDate(d.appointmentDateAd)})\n`;
   text += `Time: ${formatTime(d.appointmentTime)}\n`;
   text += `Status: Pending Confirmation\n`;
-  text += `\nReceipt: ${SITE_URL}/receipt?type=booking&id=${d.bookingId}\n`;
+  text += `\nReceipt: ${SITE_URL}/receipt?type=booking&token=${d.receiptToken}\n`;
   text += `\nPlease include your reference number ${d.bookingReference} in payment remarks.\nPayment is confirmed only after verification by our clinic team.\n`;
   return text;
 }

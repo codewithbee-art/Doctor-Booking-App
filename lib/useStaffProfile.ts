@@ -88,7 +88,16 @@ export function useStaffProfile(): UseStaffProfileResult {
       if (!cancelled) setLoading(false);
     }
 
-    load();
+    load().catch((err) => {
+      if (cancelled) return;
+      console.error("[useStaffProfile] session load failed:", err);
+      // A transient error (e.g. Navigator lock contention, network failure)
+      // prevented verifying the auth session. Do not treat this as a confirmed
+      // logout — leaving noSession false avoids redirecting the user away.
+      // Setting loading false stops the spinner so the UI does not hang.
+      // Server-side auth on every API route remains the true protection layer.
+      setLoading(false);
+    });
     return () => { cancelled = true; };
   }, []);
 

@@ -35,7 +35,7 @@ function BookingPageInner() {
   const [calendarMode, setCalendarMode] = useState<CalendarMode>("BS");
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [confirmedName, setConfirmedName] = useState("");
-  const [bookingId, setBookingId] = useState<string | null>(null);
+  const [receiptToken, setReceiptToken] = useState<string | null>(null);
   const [counsellingDetails, setCounsellingDetails] = useState<{ consultation_mode?: string; payment_preference?: string } | null>(null);
   const [submittedAsCounselling, setSubmittedAsCounselling] = useState(false);
 
@@ -148,9 +148,9 @@ function BookingPageInner() {
         throw new Error(result.error || "Failed to create booking");
       }
 
-      if (result.success && result.booking_id) {
+      if (result.success && result.receipt_token) {
         setConfirmedName(data.fullName);
-        setBookingId(result.booking_id);
+        setReceiptToken(result.receipt_token);
         setSubmittedAsCounselling(isCounsellingSubmission);
         if (isCounsellingSubmission) {
           setCounsellingDetails({
@@ -204,7 +204,7 @@ function BookingPageInner() {
     setSelectedDate(null);
     setSelectedTime(null);
     setConfirmedName("");
-    setBookingId(null);
+    setReceiptToken(null);
     setCalendarMode("BS");
     setSlots([]);
     setSlotsError(null);
@@ -285,11 +285,6 @@ function BookingPageInner() {
                     </p>
                   </>
                 )}
-                {bookingId && (
-                  <p className="font-body text-sm text-text-secondary mt-2">
-                    <span className="font-semibold">Booking ID:</span> {bookingId}
-                  </p>
-                )}
               </div>
             )}
             <p className="mt-5 font-body text-base text-text-secondary">
@@ -302,9 +297,9 @@ function BookingPageInner() {
                 : "We will call you to confirm. If you do not hear from us within 24 hours, please call us directly."}
             </p>
             <div className="mt-8 flex flex-col items-center gap-3 sm:flex-row sm:justify-center">
-              {bookingId && (
+              {receiptToken && (
                 <a
-                  href={`/receipt?type=booking&id=${bookingId}`}
+                  href={`/receipt?type=booking&token=${receiptToken}`}
                   className="flex items-center gap-2 rounded-lg bg-primary px-6 py-3 font-body text-base font-semibold text-white hover:bg-primary/90 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
                 >
                   <svg className="h-4 w-4" fill="none" stroke="currentColor" strokeWidth={2} viewBox="0 0 24 24">

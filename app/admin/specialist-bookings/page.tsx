@@ -43,6 +43,8 @@ interface SpecialistBooking {
   status: string;
   has_visit: boolean;
   booking_source: string | null;
+  booking_reference: string | null;
+  created_at: string;
 }
 
 interface BookingDetail extends SpecialistBooking {
@@ -51,6 +53,12 @@ interface BookingDetail extends SpecialistBooking {
   cancellation_reason: string | null;
   cancelled_at: string | null;
   created_at: string;
+  receipt_token: string | null;
+  payment_status: string | null;
+  paid_amount: number | null;
+  payment_reference: string | null;
+  payment_note: string | null;
+  paid_at: string | null;
 }
 
 interface SpecialistGroup {
@@ -165,6 +173,14 @@ export default function AdminSpecialistBookingsPage() {
   const [selectedBooking, setSelectedBooking] = useState<SpecialistBooking | null>(null);
   const [bookingDetail, setBookingDetail] = useState<BookingDetail | null>(null);
   const [loadingDetail, setLoadingDetail] = useState(false);
+
+  // Payment state (detail modal)
+  const [paymentSaving, setPaymentSaving] = useState(false);
+  const [paymentError, setPaymentError] = useState<string | null>(null);
+  const [paymentEditOpen, setPaymentEditOpen] = useState(false);
+  const [paymentAmtInput, setPaymentAmtInput] = useState("");
+  const [paymentRefInput, setPaymentRefInput] = useState("");
+  const [paymentNoteInput, setPaymentNoteInput] = useState("");
 
   // Checkup modal
   const [checkupBooking, setCheckupBooking] = useState<SpecialistBooking | null>(null);
@@ -348,10 +364,14 @@ export default function AdminSpecialistBookingsPage() {
       group.specialist.available_to,
       group.specialist.slot_duration_minutes || 30
     );
+    // Walk-ins are not reserved time slots — all times are available when rescheduling one.
+    // Online (scheduled) bookings block only other online bookings from the same slot.
     const bookedTimes = new Set(
-      group.bookings
-        .filter((b) => b.id !== booking.id && b.status !== "cancelled")
-        .map((b) => b.appointment_time.slice(0, 5))
+      booking.booking_source === "walk_in"
+        ? []
+        : group.bookings
+            .filter((b) => b.id !== booking.id && b.status !== "cancelled" && b.booking_source !== "walk_in")
+            .map((b) => b.appointment_time.slice(0, 5))
     );
     return allSlots.filter((s) => !bookedTimes.has(s));
   };
@@ -480,6 +500,35 @@ export default function AdminSpecialistBookingsPage() {
       setSavingCheckup(false);
     }
   }, [checkupBooking, checkupDate, checkupTime, checkupIsExistingVisit, checkupLoadedClinical, confirmBlankOverwrite, checkupComplaint, checkupNotes, checkupMedicines, checkupFollowUp, checkupCondition, loadingCheckupVisit, staffProfile, fetchData]);
+
+  // ---- Payment update (booking detail) ----
+  const updatePayment = useCallback(async (
+    bookingId: string,
+    updates: {
+      payment_status?: string;
+      paid_amount?: number | null;
+      payment_reference?: string | null;
+      payment_note?: string | null;
+    }
+  ) => {
+    setPaymentSaving(true);
+    setPaymentError(null);
+    try {
+      const res = await adminFetch(`/api/bookings/${bookingId}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(updates),
+      });
+      const json = await res.json();
+      if (!res.ok) throw new Error(json.error || "Payment update failed");
+      setBookingDetail((prev) => prev ? { ...prev, ...updates } : prev);
+    } catch (err) {
+      setPaymentError(err instanceof Error ? err.message : "Payment update failed");
+      setTimeout(() => setPaymentError(null), 6000);
+    } finally {
+      setPaymentSaving(false);
+    }
+  }, []);
 
   // ---- Walk-in: open modal ----
   const openWalkIn = useCallback((specialistId?: string) => {
@@ -666,6 +715,8 @@ export default function AdminSpecialistBookingsPage() {
       status: "confirmed",
       has_visit: walkInVisitCreated,
       booking_source: "walk_in",
+      booking_reference: null,
+      created_at: new Date().toISOString(),
     };
 
     // Close walk-in modal and open checkup
@@ -769,12 +820,12 @@ export default function AdminSpecialistBookingsPage() {
             </select>
           </div>
           <div>
-            <label className="block font-body text-xs font-semibold text-text-secondary mb-1">Search Patient</label>
+            <label className="block font-body text-xs font-semibold text-text-secondary mb-1">Search Patient or Reference</label>
             <input
               type="text"
               value={filterSearch}
               onChange={(e) => setFilterSearch(e.target.value)}
-              placeholder="Name or phone…"
+              placeholder="Name, phone, or reference…"
               className="w-full rounded-lg border border-border bg-white px-3 py-2 font-body text-sm focus:outline-none focus:ring-2 focus:ring-primary"
             />
           </div>
@@ -887,7 +938,10 @@ export default function AdminSpecialistBookingsPage() {
                 {/* Bookings List — separated by source */}
                 {(() => {
                   const onlineBookings = group.bookings.filter((b) => b.booking_source !== "walk_in");
-                  const walkInBookings = group.bookings.filter((b) => b.booking_source === "walk_in");
+                  // Walk-ins display FIFO: oldest created_at first, newest last.
+                  const walkInBookings = group.bookings
+                    .filter((b) => b.booking_source === "walk_in")
+                    .sort((a, b) => a.created_at.localeCompare(b.created_at));
                   if (onlineBookings.length === 0 && walkInBookings.length === 0) {
                     return (
                       <div className="p-4 text-center">
@@ -917,7 +971,7 @@ export default function AdminSpecialistBookingsPage() {
                         <div className="flex flex-wrap gap-2 flex-shrink-0">
                           {/* View detail */}
                           <button
-                            onClick={() => { setSelectedBooking(b); setBookingDetail(null); setLoadingDetail(true); adminFetch(`/api/bookings/${b.id}`).then((r) => r.json()).then((d) => { if (d.success) setBookingDetail(d.booking); }).catch(() => {}).finally(() => setLoadingDetail(false)); }}
+                            onClick={() => { setSelectedBooking(b); setBookingDetail(null); setLoadingDetail(true); setPaymentEditOpen(false); setPaymentError(null); adminFetch(`/api/bookings/${b.id}`).then((r) => r.json()).then((d) => { if (d.success) setBookingDetail(d.booking); }).catch(() => {}).finally(() => setLoadingDetail(false)); }}
                             className="rounded-md border border-border bg-white px-3 py-1.5 font-body text-xs font-semibold text-text-primary hover:bg-bg-light transition-colors"
                           >
                             View
@@ -1530,16 +1584,121 @@ export default function AdminSpecialistBookingsPage() {
             </dl>
             )}
 
+            {/* Payment Section */}
+            {!loadingDetail && bookingDetail && (
+              <div className="mt-4 rounded-lg border border-border bg-bg-light p-3 space-y-3">
+                <p className="font-body text-xs font-semibold uppercase tracking-wider text-text-secondary">Payment</p>
+                {bookingDetail.booking_reference && (
+                  <div className="flex gap-3 text-sm">
+                    <span className="font-semibold text-text-secondary w-28 flex-shrink-0">Reference</span>
+                    <span className="font-mono text-xs text-text-primary bg-white border border-border rounded px-2 py-0.5">{bookingDetail.booking_reference}</span>
+                  </div>
+                )}
+                <div className="flex items-center gap-3 text-sm">
+                  <span className="font-semibold text-text-secondary w-28 flex-shrink-0">Status</span>
+                  <select
+                    value={bookingDetail.payment_status ?? "unpaid"}
+                    onChange={(e) => updatePayment(bookingDetail.id, { payment_status: e.target.value })}
+                    disabled={paymentSaving}
+                    className="rounded-lg border border-border bg-white px-3 py-1.5 font-body text-sm text-text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary disabled:opacity-60"
+                  >
+                    <option value="unpaid">Unpaid</option>
+                    <option value="pending">Pending</option>
+                    <option value="paid">Paid</option>
+                    <option value="failed">Failed</option>
+                    <option value="refunded">Refunded</option>
+                  </select>
+                </div>
+                {!paymentEditOpen && (
+                  <button
+                    onClick={() => {
+                      setPaymentAmtInput(bookingDetail.paid_amount != null ? String(bookingDetail.paid_amount) : "");
+                      setPaymentRefInput(bookingDetail.payment_reference ?? "");
+                      setPaymentNoteInput(bookingDetail.payment_note ?? "");
+                      setPaymentEditOpen(true);
+                    }}
+                    className="font-body text-xs text-primary hover:underline"
+                  >
+                    {bookingDetail.paid_amount || bookingDetail.payment_reference || bookingDetail.payment_note ? "Edit payment details" : "+ Add payment details"}
+                  </button>
+                )}
+                {paymentEditOpen && (
+                  <div className="space-y-2">
+                    <input
+                      type="number"
+                      min="0"
+                      step="0.01"
+                      placeholder="Paid amount (NPR)"
+                      value={paymentAmtInput}
+                      onChange={(e) => setPaymentAmtInput(e.target.value)}
+                      className="w-full rounded-lg border border-border bg-white px-3 py-1.5 font-body text-sm text-text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+                    />
+                    <input
+                      type="text"
+                      placeholder="Payment / transaction reference"
+                      value={paymentRefInput}
+                      onChange={(e) => setPaymentRefInput(e.target.value)}
+                      className="w-full rounded-lg border border-border bg-white px-3 py-1.5 font-body text-sm text-text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+                    />
+                    <textarea
+                      placeholder="Payment note (optional)"
+                      value={paymentNoteInput}
+                      onChange={(e) => setPaymentNoteInput(e.target.value)}
+                      rows={2}
+                      className="w-full rounded-lg border border-border bg-white px-3 py-1.5 font-body text-sm text-text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary resize-none"
+                    />
+                    <div className="flex gap-2">
+                      <button
+                        onClick={async () => {
+                          await updatePayment(bookingDetail.id, {
+                            paid_amount: paymentAmtInput.trim() ? parseFloat(paymentAmtInput) : null,
+                            payment_reference: paymentRefInput.trim() || null,
+                            payment_note: paymentNoteInput.trim() || null,
+                          });
+                          setPaymentEditOpen(false);
+                        }}
+                        disabled={paymentSaving}
+                        className="rounded-lg bg-primary px-4 py-1.5 font-body text-xs font-semibold text-white hover:bg-primary/90 transition-colors disabled:opacity-60"
+                      >
+                        {paymentSaving ? "Saving…" : "Save Details"}
+                      </button>
+                      <button
+                        onClick={() => setPaymentEditOpen(false)}
+                        className="rounded-lg border border-border bg-white px-4 py-1.5 font-body text-xs font-semibold text-text-primary hover:bg-bg-light transition-colors"
+                      >
+                        Cancel
+                      </button>
+                    </div>
+                  </div>
+                )}
+                {bookingDetail.paid_amount != null && !paymentEditOpen && (
+                  <div className="flex gap-3 text-sm"><span className="font-semibold text-text-secondary w-28 flex-shrink-0">Paid Amt.</span><span className="text-text-primary">NPR {bookingDetail.paid_amount}</span></div>
+                )}
+                {bookingDetail.payment_reference && !paymentEditOpen && (
+                  <div className="flex gap-3 text-sm"><span className="font-semibold text-text-secondary w-28 flex-shrink-0">Txn. Ref.</span><span className="text-text-primary">{bookingDetail.payment_reference}</span></div>
+                )}
+                {bookingDetail.payment_note && !paymentEditOpen && (
+                  <div className="flex gap-3 text-sm"><span className="font-semibold text-text-secondary w-28 flex-shrink-0">Note</span><span className="text-text-primary">{bookingDetail.payment_note}</span></div>
+                )}
+                {bookingDetail.paid_at && (
+                  <div className="flex gap-3 text-sm"><span className="font-semibold text-text-secondary w-28 flex-shrink-0">Paid At</span><span className="text-text-primary">{new Date(bookingDetail.paid_at).toLocaleString("en-GB", { day: "numeric", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit" })}</span></div>
+                )}
+                {paymentError && <p className="font-body text-xs text-danger">{paymentError}</p>}
+              </div>
+            )}
+
             {/* Actions in modal */}
             <div className="mt-6 border-t border-border pt-4 flex flex-wrap gap-2">
-              <a
-                href={`/receipt?type=booking&id=${selectedBooking.id}`}
-                target="_blank"
-                rel="noopener noreferrer"
-                className="rounded-lg bg-slate-100 border border-slate-200 px-4 py-2 font-body text-sm font-semibold text-primary hover:bg-slate-200 transition-colors"
-              >
-                View Receipt
-              </a>
+              {bookingDetail?.receipt_token && (
+                <a
+                  href={`/receipt?type=booking&token=${bookingDetail.receipt_token}`}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="rounded-lg bg-slate-100 border border-slate-200 px-4 py-2 font-body text-sm font-semibold text-primary hover:bg-slate-200 transition-colors"
+                >
+                  View Receipt
+                </a>
+              )}
               {selectedBooking.patient_id && (
                 <a
                   href={`/admin/patients?id=${selectedBooking.patient_id}`}

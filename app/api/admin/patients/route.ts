@@ -117,7 +117,7 @@ export async function GET(request: NextRequest) {
       const { data: bookings } = await supabaseAdmin
         .from("bookings")
         .select(
-          "id, patient_name, patient_phone, patient_email, problem, appointment_date_bs, appointment_date_ad, appointment_time, booking_type, specialist_id, status, cancellation_reason, cancelled_at, created_at, booking_source, consultation_mode, privacy_preference, payment_preference, payment_status, counselling_reason"
+          "id, patient_name, patient_phone, patient_email, problem, appointment_date_bs, appointment_date_ad, appointment_time, booking_type, specialist_id, status, cancellation_reason, cancelled_at, created_at, booking_source, consultation_mode, privacy_preference, payment_preference, payment_status, counselling_reason, booking_reference, paid_amount, payment_reference, payment_note, paid_at"
         )
         .eq("patient_id", id)
         .order("appointment_date_ad", { ascending: false })
@@ -465,5 +465,141 @@ export async function PATCH(request: NextRequest) {
       { success: false, error: "An unexpected error occurred." },
       { status: 500 }
     );
+  }
+}
+
+/**
+ * DELETE /api/admin/patients?id=<uuid>
+ *
+ * Permanently deletes a patient and their linked records.
+ * Owner-only — doctors, receptionists, and linked specialists receive 403.
+ *
+ * Query param:
+ *   ?id=<uuid>   — patient to delete
+ *
+ * Body (optional):
+ *   { "force": false }  — safe delete (default): blocked if meaningful history exists
+ *   { "force": true }   — force delete: removes all linked bookings, visits, and patient
+ *
+ * Delegates all safety checks, row locking, and atomic deletion to the
+ * safe_delete_patient(uuid, boolean) Postgres RPC (migration 022).
+ * The RPC always re-validates live database state regardless of client input.
+ */
+export async function DELETE(request: NextRequest) {
+  const auth = await verifyAdmin(request, { allowedRoles: ["owner"] });
+  if (auth instanceof NextResponse) return auth;
+
+  // 1. Validate patient id
+  const id = request.nextUrl.searchParams.get("id");
+  if (!id || !id.trim()) {
+    return NextResponse.json(
+      { success: false, error: "Patient id is required." },
+      { status: 400 }
+    );
+  }
+
+  const UUID_REGEX = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+  if (!UUID_REGEX.test(id)) {
+    return NextResponse.json(
+      { success: false, error: "Invalid patient id." },
+      { status: 400 }
+    );
+  }
+
+  // 2. Parse force flag from request body (default: false)
+  let force = false;
+  try {
+    const body = await request.json();
+    if ("force" in body) {
+      if (typeof body.force !== "boolean") {
+        return NextResponse.json(
+          { success: false, error: "force must be a boolean." },
+          { status: 400 }
+        );
+      }
+      force = body.force;
+    }
+  } catch {
+    // No body or invalid JSON — default to safe mode
+    force = false;
+  }
+
+  // 3. Call the RPC — it revalidates live DB state and deletes atomically
+  type SafeDeleteResult = {
+    result: string;
+    mode?: string;
+    bookings_deleted?: number;
+    visits_deleted?: number;
+    summary?: {
+      bookings: number;
+      visits: number;
+      protected_bookings: number;
+    };
+  };
+
+  let data: SafeDeleteResult | null = null;
+
+  try {
+    const { data: rpcData, error: rpcError } = await supabaseAdmin.rpc(
+      "safe_delete_patient" as never,
+      { p_patient_id: id, p_force: force }
+    );
+
+    if (rpcError) {
+      console.error("[DELETE /api/admin/patients] RPC error:", rpcError.message);
+      return NextResponse.json(
+        { success: false, error: "An unexpected error occurred." },
+        { status: 500 }
+      );
+    }
+
+    data = rpcData as unknown as SafeDeleteResult;
+  } catch {
+    return NextResponse.json(
+      { success: false, error: "An unexpected error occurred." },
+      { status: 500 }
+    );
+  }
+
+  if (!data) {
+    return NextResponse.json(
+      { success: false, error: "An unexpected error occurred." },
+      { status: 500 }
+    );
+  }
+
+  // 4. Map structured RPC result to HTTP response
+  switch (data.result) {
+    case "patient_not_found":
+      return NextResponse.json(
+        { success: false, error: "Patient not found." },
+        { status: 404 }
+      );
+
+    case "force_required":
+      // Safe delete is not possible — return count-only summary (no sensitive data)
+      return NextResponse.json(
+        {
+          success: false,
+          error: "This patient has records that require force deletion.",
+          summary: data.summary,
+        },
+        { status: 409 }
+      );
+
+    case "deleted":
+      return NextResponse.json({
+        success: true,
+        mode: data.mode,
+        bookings_deleted: data.bookings_deleted ?? 0,
+        visits_deleted: data.visits_deleted ?? 0,
+      });
+
+    default:
+      console.error("[DELETE /api/admin/patients] Unexpected RPC result:", data.result);
+      return NextResponse.json(
+        { success: false, error: "An unexpected error occurred." },
+        { status: 500 }
+      );
   }
 }

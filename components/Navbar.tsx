@@ -11,6 +11,7 @@ const navLinks = [
   { href: "/specialists", label: "Specialists" },
   { href: "/shop", label: "Shop" },
   { href: "/blog", label: "Blog" },
+   { href: "https://clinic.drbishnuacharya.com", label: "Virtual Clinic", external: true },
 ];
 
 export default function Navbar() {
@@ -48,6 +49,9 @@ export default function Navbar() {
               <Link
                 key={link.href}
                 href={link.href}
+                target={link.external ? "_blank" : undefined}
+rel={link.external ? "noopener noreferrer" : undefined}
+
                 className="font-body text-base text-white/90 hover:text-white transition-colors"
               >
                 {link.label}

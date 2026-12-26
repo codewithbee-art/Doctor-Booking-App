@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { supabaseAdmin } from "@/lib/supabaseAdmin";
 import { normalizePhone } from "@/lib/normalizePhone";
-import { generateBookingReference, getPaymentMethodsSnapshot } from "@/lib/paymentUtils";
+import { generateBookingReference, generateReceiptToken, getPaymentMethodsSnapshot } from "@/lib/paymentUtils";
 import { sendSpecialistBookingEmails } from "@/lib/email/sendEmails";
 
 export const dynamic = "force-dynamic";
@@ -24,10 +24,8 @@ interface SpecialistBookingBody {
  * Validates slot availability against existing non-cancelled bookings.
  * Reuses patient creation/linking logic from the regular booking API.
  */
-export async function POST(
-  request: NextRequest,
-  { params }: { params: { id: string } }
-) {
+export async function POST(request: NextRequest, props: { params: Promise<{ id: string }> }) {
+  const params = await props.params;
   let body: SpecialistBookingBody;
   try {
     body = await request.json();
@@ -114,12 +112,18 @@ export async function POST(
     // ---- Check slot not already booked ----
     const { data: existingBookings } = await supabaseAdmin
       .from("bookings")
-      .select("id, appointment_time")
+      .select("id, appointment_time, booking_source")
       .eq("specialist_id", specialistId)
       .eq("appointment_date_ad", specialist.visit_date_ad)
       .neq("status", "cancelled");
 
-    const bookedTimes = new Set((existingBookings ?? []).map((b) => normalizeTime(b.appointment_time)));
+    // Only online (scheduled) bookings occupy reserved time slots.
+    // Walk-ins are recorded arrival times and must not block public slots.
+    const bookedTimes = new Set(
+      (existingBookings ?? [])
+        .filter((b) => b.booking_source === "online")
+        .map((b) => normalizeTime(b.appointment_time))
+    );
 
     if (bookedTimes.has(selectedTime)) {
       return NextResponse.json(
@@ -129,6 +133,7 @@ export async function POST(
     }
 
     // ---- Check max_patients ----
+    // All non-cancelled bookings (online + walk-in) count toward total day capacity.
     if (specialist.max_patients != null && (existingBookings ?? []).length >= specialist.max_patients) {
       return NextResponse.json(
         { success: false, error: "This specialist has reached the maximum number of patients for this visit." },
@@ -218,6 +223,7 @@ export async function POST(
 
     // ---- Generate reference + snapshot ----
     const bookingReference = generateBookingReference("specialist");
+    const receiptToken = generateReceiptToken();
     const paymentMethodsSnapshot = await getPaymentMethodsSnapshot();
 
     // ---- Insert booking ----
@@ -237,9 +243,10 @@ export async function POST(
         patient_id: patientId,
         booking_source: "online",
         booking_reference: bookingReference,
+        receipt_token: receiptToken,
         payment_methods_snapshot: paymentMethodsSnapshot.length > 0 ? paymentMethodsSnapshot : null,
       })
-      .select("id")
+      .select("id, receipt_token")
       .single();
 
     if (insertError || !booking) {
@@ -255,7 +262,7 @@ export async function POST(
     let adminEmailSent = false;
     try {
       const emailResult = await sendSpecialistBookingEmails({
-        bookingId: booking.id,
+        receiptToken: booking.receipt_token,
         bookingReference,
         patientName: trimmedName,
         patientPhone: trimmedPhone,
@@ -278,7 +285,7 @@ export async function POST(
 
     return NextResponse.json({
       success: true,
-      booking_id: booking.id,
+      receipt_token: booking.receipt_token,
       booking_reference: bookingReference,
       specialist_name: specialist.specialist_name,
       emailSent,

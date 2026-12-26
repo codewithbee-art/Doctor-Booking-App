@@ -3,16 +3,15 @@ import { supabaseAdmin } from "@/lib/supabaseAdmin";
 import { verifyAdmin, isLinkedSpecialist, specialistOwnsBooking } from "@/lib/adminAuth";
 
 const ALLOWED_STATUSES = ["pending", "confirmed", "cancelled", "completed"];
+const ALLOWED_PAYMENT_STATUSES = ["unpaid", "pending", "paid", "failed", "refunded"];
 const DATE_REGEX = /^\d{4}-\d{2}-\d{2}$/;
 
 /* ------------------------------------------------------------------ */
 /*  GET /api/bookings/[id]  — Full booking detail for admin modal      */
 /* ------------------------------------------------------------------ */
 
-export async function GET(
-  request: NextRequest,
-  { params }: { params: { id: string } }
-) {
+export async function GET(request: NextRequest, props: { params: Promise<{ id: string }> }) {
+  const params = await props.params;
   const auth = await verifyAdmin(request, { requiredPermission: "bookings" });
   if (auth instanceof NextResponse) return auth;
 
@@ -24,7 +23,7 @@ export async function GET(
   try {
     const { data: booking, error } = await supabaseAdmin
       .from("bookings")
-      .select("id, patient_id, patient_name, patient_phone, patient_email, problem, appointment_date_bs, appointment_date_ad, appointment_time, booking_type, specialist_id, status, cancellation_reason, cancelled_at, created_at, booking_source")
+      .select("id, patient_id, patient_name, patient_phone, patient_email, problem, appointment_date_bs, appointment_date_ad, appointment_time, booking_type, specialist_id, status, cancellation_reason, cancelled_at, created_at, booking_source, receipt_token, booking_reference, payment_status, paid_amount, payment_reference, payment_note, paid_at")
       .eq("id", id)
       .single();
 
@@ -42,10 +41,8 @@ export async function GET(
   }
 }
 
-export async function PATCH(
-  request: NextRequest,
-  { params }: { params: { id: string } }
-) {
+export async function PATCH(request: NextRequest, props: { params: Promise<{ id: string }> }) {
+  const params = await props.params;
   const auth = await verifyAdmin(request, { requiredPermission: "bookings" });
   if (auth instanceof NextResponse) return auth;
 
@@ -58,7 +55,15 @@ export async function PATCH(
     );
   }
 
-  let body: { status?: string; cancellation_reason?: string };
+  let body: {
+    status?: string;
+    cancellation_reason?: string;
+    payment_status?: string;
+    paid_amount?: number | null;
+    payment_reference?: string | null;
+    payment_note?: string | null;
+    paid_at?: string | null;
+  };
 
   try {
     body = await request.json();
@@ -69,11 +74,29 @@ export async function PATCH(
     );
   }
 
-  const { status, cancellation_reason } = body;
+  const { status, cancellation_reason, payment_status, paid_amount, payment_reference, payment_note, paid_at } = body;
 
-  if (!status || !ALLOWED_STATUSES.includes(status)) {
+  // At least one of status or payment fields must be provided.
+  const hasStatusUpdate = !!status;
+  const hasPaymentUpdate = payment_status !== undefined || paid_amount !== undefined || payment_reference !== undefined || payment_note !== undefined || paid_at !== undefined;
+
+  if (!hasStatusUpdate && !hasPaymentUpdate) {
+    return NextResponse.json(
+      { success: false, error: "No update fields provided." },
+      { status: 400 }
+    );
+  }
+
+  if (hasStatusUpdate && !ALLOWED_STATUSES.includes(status!)) {
     return NextResponse.json(
       { success: false, error: `Status must be one of: ${ALLOWED_STATUSES.join(", ")}.` },
+      { status: 400 }
+    );
+  }
+
+  if (payment_status !== undefined && !ALLOWED_PAYMENT_STATUSES.includes(payment_status)) {
+    return NextResponse.json(
+      { success: false, error: `Payment status must be one of: ${ALLOWED_PAYMENT_STATUSES.join(", ")}.` },
       { status: 400 }
     );
   }
@@ -82,7 +105,7 @@ export async function PATCH(
     // Fetch full booking to get date/time for slot management
     const { data: existing, error: findError } = await supabaseAdmin
       .from("bookings")
-      .select("id, status, appointment_date_ad, appointment_time, booking_type, specialist_id, booking_source")
+      .select("id, status, appointment_date_ad, appointment_time, booking_type, specialist_id, booking_source, payment_status, paid_at")
       .eq("id", id)
       .single();
 
@@ -103,7 +126,8 @@ export async function PATCH(
     const isWalkIn = existing.booking_source === "walk_in";
 
     // ---- Slot management: cancelling releases the slot (regular bookings only) ----
-    if (status === "cancelled" && prevStatus !== "cancelled" && !isSpecialist) {
+    // Skipped entirely for payment-only updates.
+    if (hasStatusUpdate && status === "cancelled" && prevStatus !== "cancelled" && !isSpecialist) {
       await supabaseAdmin
         .from("available_slots")
         .update({ is_booked: false })
@@ -115,20 +139,24 @@ export async function PATCH(
     // Walk-in specialist bookings restore directly to confirmed (no slot blocking)
     // Online specialist bookings restore to pending after slot check
     const restoreTargetStatus = (isSpecialist && isWalkIn) ? "confirmed" : "pending";
-    const effectiveNewStatus = (prevStatus === "cancelled" && status === "pending") ? restoreTargetStatus : status;
+    const effectiveNewStatus = hasStatusUpdate
+      ? ((prevStatus === "cancelled" && status === "pending") ? restoreTargetStatus : status!)
+      : existing.status; // unchanged when payment-only
 
     // ---- Slot management: restoring from cancelled ----
-    if (prevStatus === "cancelled" && status === "pending") {
+    if (hasStatusUpdate && prevStatus === "cancelled" && status === "pending") {
       if (isSpecialist && isWalkIn) {
         // Walk-in specialist bookings skip slot conflict check — restore directly to confirmed
       } else if (isSpecialist) {
-        // For online specialist bookings: check if another booking occupies that slot
+        // For online specialist bookings: check if another online booking occupies that slot.
+        // Walk-ins are not reserved slots and must not block restoring a scheduled booking.
         const normalizedTime = existing.appointment_time.slice(0, 5);
         const { data: conflictingBookings } = await supabaseAdmin
           .from("bookings")
           .select("id, appointment_time")
           .eq("specialist_id", existing.specialist_id)
           .eq("appointment_date_ad", existing.appointment_date_ad)
+          .eq("booking_source", "online")
           .neq("status", "cancelled")
           .neq("id", id);
 
@@ -180,16 +208,54 @@ export async function PATCH(
       }
     }
 
-    // ---- Update booking status ----
-    const updatePayload: Record<string, string | null> = { status: effectiveNewStatus };
-    if (effectiveNewStatus === "cancelled") {
-      updatePayload.cancellation_reason = cancellation_reason?.trim() || null;
-      updatePayload.cancelled_at = new Date().toISOString();
+    // ---- Build update payload ----
+    const updatePayload: Record<string, unknown> = {};
+
+    // Status fields (only when a status update was requested)
+    if (hasStatusUpdate) {
+      updatePayload.status = effectiveNewStatus;
+      if (effectiveNewStatus === "cancelled") {
+        updatePayload.cancellation_reason = cancellation_reason?.trim() || null;
+        updatePayload.cancelled_at = new Date().toISOString();
+      }
+      // Clear cancellation fields when restoring from cancelled
+      if (prevStatus === "cancelled" && status !== "cancelled") {
+        updatePayload.cancellation_reason = null;
+        updatePayload.cancelled_at = null;
+      }
     }
-    // Clear cancellation fields when restoring from cancelled
-    if (prevStatus === "cancelled" && status !== "cancelled") {
-      updatePayload.cancellation_reason = null;
-      updatePayload.cancelled_at = null;
+
+    // Payment fields (applied whenever provided, regardless of status change)
+    if (payment_status !== undefined) updatePayload.payment_status = payment_status;
+    if (paid_amount !== undefined) updatePayload.paid_amount = paid_amount;
+    if (payment_reference !== undefined) updatePayload.payment_reference = payment_reference?.trim() || null;
+    if (payment_note !== undefined) updatePayload.payment_note = payment_note?.trim() || null;
+    if (payment_status !== undefined) {
+      // payment_status was explicitly supplied — its semantics govern paid_at absolutely.
+      if (payment_status === "unpaid" || payment_status === "pending" || payment_status === "failed") {
+        // Payment has not completed. Always null — ignore any paid_at in request body.
+        updatePayload.paid_at = null;
+      } else if (payment_status === "paid") {
+        // Use explicit paid_at if a valid one was supplied.
+        // Otherwise preserve existing timestamp if already paid.
+        // Otherwise record the current time.
+        if (paid_at) {
+          updatePayload.paid_at = paid_at;
+        } else if (!(existing.payment_status === "paid" && existing.paid_at)) {
+          updatePayload.paid_at = new Date().toISOString();
+        }
+        // existing already-paid timestamp: no entry → DB value unchanged.
+      } else if (payment_status === "refunded") {
+        // Preserve existing paid_at. If there is none and an explicit one was supplied, use it.
+        if (!existing.paid_at && paid_at) {
+          updatePayload.paid_at = paid_at;
+        }
+        // existing paid_at present, or none supplied: no entry → DB value unchanged.
+      }
+    } else if (paid_at !== undefined) {
+      // payment_status omitted — allow an explicit paid_at correction (standalone timestamp fix).
+      // Amount/reference/note-only updates that omit paid_at leave the timestamp untouched.
+      updatePayload.paid_at = paid_at || null;
     }
 
     const { data: updated, error: updateError } = await supabaseAdmin
@@ -197,7 +263,7 @@ export async function PATCH(
       .update(updatePayload)
       .eq("id", id)
       .select(
-        "id, patient_name, patient_phone, patient_email, problem, appointment_date_bs, appointment_date_ad, appointment_time, booking_type, specialist_id, status, cancellation_reason, cancelled_at, created_at"
+        "id, patient_name, patient_phone, patient_email, problem, appointment_date_bs, appointment_date_ad, appointment_time, booking_type, specialist_id, status, cancellation_reason, cancelled_at, created_at, booking_reference, payment_status, paid_amount, payment_reference, payment_note, paid_at"
       )
       .single();
 
@@ -211,7 +277,7 @@ export async function PATCH(
           .eq("slot_time", existing.appointment_time);
       }
       return NextResponse.json(
-        { success: false, error: "Failed to update booking status." },
+        { success: false, error: "Failed to update booking." },
         { status: 500 }
       );
     }
@@ -229,10 +295,8 @@ export async function PATCH(
 /*  PUT /api/bookings/[id]  — Reschedule a booking                     */
 /* ------------------------------------------------------------------ */
 
-export async function PUT(
-  request: NextRequest,
-  { params }: { params: { id: string } }
-) {
+export async function PUT(request: NextRequest, props: { params: Promise<{ id: string }> }) {
+  const params = await props.params;
   const auth = await verifyAdmin(request, { requiredPermission: "bookings" });
   if (auth instanceof NextResponse) return auth;
 
@@ -280,7 +344,7 @@ export async function PUT(
     // Fetch existing booking
     const { data: existing, error: findError } = await supabaseAdmin
       .from("bookings")
-      .select("id, status, appointment_date_ad, appointment_time, booking_type, specialist_id")
+      .select("id, status, appointment_date_ad, appointment_time, booking_type, specialist_id, booking_source")
       .eq("id", id)
       .single();
 
@@ -311,30 +375,35 @@ export async function PUT(
       // Normalize time to HH:mm:ss for DB storage
       const normalizedNewTime = appointment_time.length === 5 ? `${appointment_time}:00` : appointment_time;
       const normalizedNewTimeShort = appointment_time.slice(0, 5);
+      const isWalkIn = existing.booking_source === "walk_in";
 
-      // Check that the new time doesn't conflict with another specialist booking
-      const sameSlot =
-        existing.appointment_date_ad === appointment_date_ad &&
-        existing.appointment_time.slice(0, 5) === normalizedNewTimeShort;
+      // Walk-ins are not reserved time slots — no conflict check needed.
+      // Only online (scheduled) bookings must check for time-slot conflicts.
+      if (!isWalkIn) {
+        const sameSlot =
+          existing.appointment_date_ad === appointment_date_ad &&
+          existing.appointment_time.slice(0, 5) === normalizedNewTimeShort;
 
-      if (!sameSlot) {
-        const { data: conflicting } = await supabaseAdmin
-          .from("bookings")
-          .select("id, appointment_time")
-          .eq("specialist_id", existing.specialist_id)
-          .eq("appointment_date_ad", appointment_date_ad)
-          .neq("status", "cancelled")
-          .neq("id", id);
+        if (!sameSlot) {
+          const { data: conflicting } = await supabaseAdmin
+            .from("bookings")
+            .select("id, appointment_time")
+            .eq("specialist_id", existing.specialist_id)
+            .eq("appointment_date_ad", appointment_date_ad)
+            .eq("booking_source", "online")
+            .neq("status", "cancelled")
+            .neq("id", id);
 
-        const hasConflict = (conflicting ?? []).some(
-          (b) => b.appointment_time.slice(0, 5) === normalizedNewTimeShort
-        );
-
-        if (hasConflict) {
-          return NextResponse.json(
-            { success: false, error: "This specialist time slot is already booked." },
-            { status: 409 }
+          const hasConflict = (conflicting ?? []).some(
+            (b) => b.appointment_time.slice(0, 5) === normalizedNewTimeShort
           );
+
+          if (hasConflict) {
+            return NextResponse.json(
+              { success: false, error: "This specialist time slot is already booked." },
+              { status: 409 }
+            );
+          }
         }
       }
 
