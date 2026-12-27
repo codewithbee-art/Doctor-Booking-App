@@ -38,20 +38,19 @@ export default function Navbar() {
         <div className="flex h-16 items-center justify-between">
           <Link
             href="/"
-            className="font-heading text-xl font-bold text-white"
+            className="shrink-0 whitespace-nowrap font-heading text-xl font-bold text-white"
           >
             Dr. Bishnu Acharya
           </Link>
 
-          {/* Desktop Navigation */}
-          <div className="hidden md:flex md:items-center md:gap-6">
+          {/* Desktop Navigation — shown at lg (1024px+); tablets use the drawer */}
+          <div className="hidden lg:flex lg:items-center lg:gap-6">
             {navLinks.map((link) => (
               <Link
                 key={link.href}
                 href={link.href}
                 target={link.external ? "_blank" : undefined}
-rel={link.external ? "noopener noreferrer" : undefined}
-
+                rel={link.external ? "noopener noreferrer" : undefined}
                 className="font-body text-base text-white/90 hover:text-white transition-colors"
               >
                 {link.label}
@@ -60,7 +59,7 @@ rel={link.external ? "noopener noreferrer" : undefined}
             {/* Cart with text label + red badge */}
             <Link
               href="/cart"
-              className="relative flex items-center gap-1.5 font-body text-sm text-white/90 hover:text-white transition-colors ml-2"
+              className="relative ml-2 flex shrink-0 items-center gap-1.5 whitespace-nowrap font-body text-sm text-white/90 hover:text-white transition-colors"
               aria-label={`Shopping cart with ${totalItems} items`}
             >
               <svg className="h-5 w-5" fill="none" stroke="currentColor" strokeWidth={1.5} viewBox="0 0 24 24">
@@ -75,16 +74,16 @@ rel={link.external ? "noopener noreferrer" : undefined}
             </Link>
             <Link
               href="/booking"
-              className="ml-3 rounded-lg bg-accent px-5 py-2.5 font-body text-base font-semibold text-white shadow-sm hover:bg-accent-hover transition-colors"
+              className="ml-3 shrink-0 whitespace-nowrap rounded-lg bg-accent px-5 py-2.5 font-body text-base font-semibold text-white shadow-sm hover:bg-accent-hover transition-colors"
             >
               Book Appointment
             </Link>
           </div>
 
-          {/* Mobile Menu Button */}
+          {/* Mobile / Tablet Menu Button — hidden at lg+ */}
           <button
             type="button"
-            className="inline-flex items-center justify-center rounded-md p-2 text-white hover:bg-white/10 focus:outline-none focus:ring-2 focus:ring-inset focus:ring-white md:hidden"
+            className="inline-flex items-center justify-center rounded-md p-2 text-white hover:bg-white/10 focus:outline-none focus:ring-2 focus:ring-inset focus:ring-white lg:hidden"
             onClick={() => setMobileMenuOpen(!mobileMenuOpen)}
             aria-controls="mobile-menu"
             aria-expanded={mobileMenuOpen}
@@ -108,14 +107,14 @@ rel={link.external ? "noopener noreferrer" : undefined}
         <>
           {/* Backdrop */}
           <div
-            className="fixed inset-0 top-16 z-40 bg-black/50 backdrop-blur-sm md:hidden animate-fadeIn"
+            className="fixed inset-0 top-16 z-40 bg-black/50 backdrop-blur-sm lg:hidden animate-fadeIn"
             onClick={() => setMobileMenuOpen(false)}
             aria-hidden="true"
           />
           {/* Menu panel */}
           <div
             id="mobile-menu"
-            className="fixed inset-x-0 top-16 z-50 max-h-[calc(100vh-4rem)] overflow-y-auto bg-primary-dark border-t border-white/10 md:hidden animate-slideDown"
+            className="fixed inset-x-0 top-16 z-50 max-h-[calc(100vh-4rem)] overflow-y-auto bg-primary-dark border-t border-white/10 lg:hidden animate-slideDown"
           >
             <div className="space-y-1 px-4 pb-6 pt-3">
               {navLinks.map((link) => (

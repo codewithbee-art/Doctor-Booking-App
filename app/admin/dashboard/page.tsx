@@ -106,6 +106,40 @@ function todayAD() {
   return [d.getFullYear(), String(d.getMonth() + 1).padStart(2, "0"), String(d.getDate()).padStart(2, "0")].join("-");
 }
 
+/** True when a non-counselling booking was force-switched to phone/online at the
+ *  last minute by the slot-timing layer (< 10 min to slot end). */
+function isLateModePhone(b: Booking): boolean {
+  if (b.booking_type === "counselling") return false;
+  return (
+    b.consultation_mode === "phone" ||
+    (b.problem?.includes("[Last-minute booking (<10 min): Online/Call only]") ?? false)
+  );
+}
+
+/** Compact reusable "Late: Phone" pill badge. */
+function LatePhoneBadge({ size = "sm" }: { size?: "xs" | "sm" }) {
+  const isSm = size === "sm";
+  return (
+    <span
+      className={`inline-flex items-center gap-1 rounded-full border border-red-200 bg-red-50 font-body font-semibold text-red-700 whitespace-nowrap ${
+        isSm ? "px-2.5 py-0.5 text-xs" : "px-2 py-0.5 text-[10px]"
+      }`}
+    >
+      <svg
+        className="h-3 w-3 flex-shrink-0"
+        fill="none"
+        stroke="currentColor"
+        strokeWidth={2}
+        viewBox="0 0 24 24"
+        aria-hidden="true"
+      >
+        <path strokeLinecap="round" strokeLinejoin="round" d="M2.25 6.75c0 8.284 6.716 15 15 15h2.25a2.25 2.25 0 002.25-2.25v-1.372c0-.516-.351-.966-.852-1.091l-4.423-1.106c-.44-.11-.902.055-1.173.417l-.97 1.293c-.282.376-.769.542-1.21.38a12.035 12.035 0 01-7.143-7.143c-.162-.441.004-.928.38-1.21l1.293-.97c.363-.271.527-.734.417-1.173L6.963 3.102a1.125 1.125 0 00-1.091-.852H4.5A2.25 2.25 0 002.25 4.5v2.25z" />
+      </svg>
+      Late: Phone
+    </span>
+  );
+}
+
 /* ------------------------------------------------------------------ */
 /*  Component                                                          */
 /* ------------------------------------------------------------------ */
@@ -625,6 +659,7 @@ export default function AdminDashboardPage() {
                                 Returning{b.visit_count > 0 ? ` (${b.visit_count})` : ""}
                               </span>
                             )}
+                            {isLateModePhone(b) && <LatePhoneBadge size="xs" />}
                           </div>
                         </td>
                         <td className="px-4 py-3 font-body text-sm text-text-primary whitespace-nowrap">
@@ -655,6 +690,7 @@ export default function AdminDashboardPage() {
                                 Returning{b.visit_count > 0 ? ` (${b.visit_count})` : ""}
                               </span>
                             )}
+                            {isLateModePhone(b) && <LatePhoneBadge />}
                           </div>
                         </td>
                         <td className="px-4 py-3">
@@ -886,6 +922,7 @@ export default function AdminDashboardPage() {
                   Returning Patient{selectedBooking.visit_count > 0 ? ` — ${selectedBooking.visit_count} visit${selectedBooking.visit_count !== 1 ? "s" : ""}` : ""}
                 </span>
               )}
+              {isLateModePhone(selectedBooking) && <LatePhoneBadge />}
             </div>
 
             <dl className="space-y-3 font-body text-sm">
@@ -927,6 +964,15 @@ export default function AdminDashboardPage() {
               <div className="flex gap-3"><dt className="w-28 flex-shrink-0 font-semibold text-text-secondary">Problem</dt><dd className="text-text-primary whitespace-pre-wrap">{selectedBooking.problem}</dd></div>
               <div className="flex gap-3"><dt className="w-28 flex-shrink-0 font-semibold text-text-secondary">Date</dt><dd className="text-text-primary">{formatBS(selectedBooking.appointment_date_ad)} <span className="text-text-secondary text-xs">({formatDate(selectedBooking.appointment_date_ad)})</span></dd></div>
               <div className="flex gap-3"><dt className="w-28 flex-shrink-0 font-semibold text-text-secondary">Time</dt><dd className="text-text-primary">{formatTime(selectedBooking.appointment_time)}</dd></div>
+              {isLateModePhone(selectedBooking) && (
+                <div className="flex gap-3">
+                  <dt className="w-28 flex-shrink-0 font-semibold text-text-secondary">Mode</dt>
+                  <dd className="text-text-primary">
+                    Phone / Online{" "}
+                    <span className="text-xs text-text-secondary">(Last-minute)</span>
+                  </dd>
+                </div>
+              )}
               <div className="flex gap-3"><dt className="w-28 flex-shrink-0 font-semibold text-text-secondary">Status</dt><dd><span className={`inline-block rounded-full border px-3 py-0.5 text-xs font-semibold capitalize ${STATUS_STYLES[selectedBooking.status] ?? "border-border bg-bg-light text-text-secondary"}`}>{selectedBooking.status}</span></dd></div>
               {selectedBooking.status === "cancelled" && selectedBooking.cancellation_reason && (
                 <div className="flex gap-3"><dt className="w-28 flex-shrink-0 font-semibold text-text-secondary">Reason</dt><dd className="text-red-700">{selectedBooking.cancellation_reason}</dd></div>

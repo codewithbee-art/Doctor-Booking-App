@@ -1,9 +1,11 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useParams } from "next/navigation";
 import Link from "next/link";
 import { formatBS } from "@/lib/dateConvert";
+import { getSlotTier } from "@/lib/slotTiming";
+import type { SlotTier } from "@/lib/slotTiming";
 
 /* ------------------------------------------------------------------ */
 /*  Types                                                              */
@@ -30,6 +32,13 @@ interface SpecialistInfo {
 interface SlotInfo {
   time: string;
   available: boolean;
+  tier?: SlotTier;
+}
+
+/** Raw slot data as returned by the API, used for client-side tier recomputation. */
+interface RawSpecialistSlot {
+  time: string;
+  base_available: boolean; // availability ignoring tier (bookings + capacity only)
 }
 
 /* ------------------------------------------------------------------ */
@@ -63,6 +72,22 @@ function getInitials(name: string) {
   return name.split(/\s+/).map((w) => w[0]).filter(Boolean).slice(0, 2).join("").toUpperCase();
 }
 
+/** Recompute SlotInfo[] from raw base availability + current Nepal time. */
+function computeSpecialistSlots(
+  rawSlots: RawSpecialistSlot[],
+  visitDateAd: string,
+  durationMin: number
+): SlotInfo[] {
+  return rawSlots.map((slot) => {
+    const tier = getSlotTier(visitDateAd, slot.time, durationMin);
+    return {
+      time: slot.time,
+      available: slot.base_available && tier !== "passed",
+      tier,
+    };
+  });
+}
+
 /* ------------------------------------------------------------------ */
 /*  Component                                                          */
 /* ------------------------------------------------------------------ */
@@ -89,6 +114,16 @@ export default function SpecialistBookPage() {
   const [success, setSuccess] = useState<string | null>(null);
   const [successReceiptToken, setSuccessReceiptToken] = useState<string | null>(null);
 
+  // Raw slot data ref for client-side tier recomputation (avoids stale closures)
+  const rawSlotsRef = useRef<RawSpecialistSlot[]>([]);
+  const selectedTimeRef = useRef<string | null>(null);
+  const specialistRef = useRef<SpecialistInfo | null>(null);
+
+  // Keep refs in sync with state
+  useEffect(() => { selectedTimeRef.current = selectedTime; }, [selectedTime]);
+  useEffect(() => { specialistRef.current = specialist; }, [specialist]);
+
+  // Initial data load
   useEffect(() => {
     if (!id) return;
     async function load() {
@@ -97,8 +132,14 @@ export default function SpecialistBookPage() {
         const json = await res.json();
         if (!res.ok) throw new Error(json.error || "Failed to load specialist");
         setSpecialist(json.specialist);
-        setSlots(json.slots ?? []);
         setMaxReached(json.max_reached ?? false);
+
+        // Store raw availability for live tier recomputation
+        rawSlotsRef.current = (json.slots ?? []).map((sl: { time: string; base_available?: boolean; available?: boolean }) => ({
+          time: sl.time,
+          base_available: sl.base_available ?? sl.available ?? false,
+        }));
+        setSlots(json.slots ?? []);
       } catch (err) {
         setError(err instanceof Error ? err.message : "Unexpected error");
       } finally {
@@ -108,6 +149,33 @@ export default function SpecialistBookPage() {
     load();
   }, [id]);
 
+  // Live tier refresh every 30 s
+  useEffect(() => {
+    if (!specialist) return;
+
+    const timer = setInterval(() => {
+      const sp = specialistRef.current;
+      if (!sp || rawSlotsRef.current.length === 0) return;
+      const updated = computeSpecialistSlots(
+        rawSlotsRef.current,
+        sp.visit_date_ad,
+        sp.slot_duration_minutes
+      );
+      setSlots(updated);
+
+      // Clear selection if the slot just became passed
+      const sel = selectedTimeRef.current;
+      if (sel) {
+        const selSlot = updated.find((s) => s.time === sel);
+        if (selSlot?.tier === "passed") {
+          setSelectedTime(null);
+        }
+      }
+    }, 30_000);
+
+    return () => clearInterval(timer);
+  }, [specialist]);
+
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
     setFormError(null);
@@ -116,6 +184,15 @@ export default function SpecialistBookPage() {
     if (!selectedTime) {
       setFormError("Please select a time slot.");
       return;
+    }
+
+    // Guard: reject if the slot has passed since selection
+    if (specialist) {
+      const currentTier = getSlotTier(specialist.visit_date_ad, selectedTime, specialist.slot_duration_minutes);
+      if (currentTier === "passed") {
+        setFormError("Your selected time slot has already passed. Please choose a different slot.");
+        return;
+      }
     }
 
     setSubmitting(true);
@@ -217,6 +294,10 @@ export default function SpecialistBookPage() {
   const mode = modeLabel(s.consultation_mode);
   const availableSlots = slots.filter((sl) => sl.available);
 
+  // Timing tier of the currently selected slot
+  const selectedSlotObj = slots.find((sl) => sl.time === selectedTime);
+  const selectedSlotTier = selectedSlotObj?.tier;
+
   return (
     <main className="min-h-screen bg-bg-light">
       {/* Header */}
@@ -299,24 +380,56 @@ export default function SpecialistBookPage() {
             <p className="font-body text-sm text-danger">All time slots are booked. This specialist has no available slots.</p>
           ) : (
             <div className="grid grid-cols-3 sm:grid-cols-4 md:grid-cols-5 gap-2" role="radiogroup" aria-label="Available time slots">
-              {slots.map((sl) => (
-                <button
-                  key={sl.time}
-                  type="button"
-                  disabled={!sl.available}
-                  onClick={() => setSelectedTime(sl.time)}
-                  aria-pressed={selectedTime === sl.time}
-                  className={`rounded-lg px-3 py-2.5 font-body text-sm font-semibold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary ${
-                    selectedTime === sl.time
-                      ? "bg-primary text-white ring-2 ring-primary ring-offset-1"
-                      : sl.available
-                      ? "border border-border text-text-primary hover:border-primary/40 hover:bg-primary/5"
-                      : "border border-border/40 text-text-secondary/50 bg-bg-light cursor-not-allowed line-through"
-                  }`}
-                >
-                  {formatTime(sl.time)}
-                </button>
-              ))}
+              {slots.map((sl) => {
+                const unavailable = !sl.available;
+                return (
+                  <button
+                    key={sl.time}
+                    type="button"
+                    disabled={unavailable}
+                    onClick={() => setSelectedTime(sl.time)}
+                    aria-pressed={selectedTime === sl.time}
+                    className={`rounded-lg px-3 py-2.5 font-body text-sm font-semibold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary ${
+                      selectedTime === sl.time
+                        ? "bg-primary text-white ring-2 ring-primary ring-offset-1"
+                        : sl.available
+                        ? "border border-border text-text-primary hover:border-primary/40 hover:bg-primary/5"
+                        : "border border-border/40 text-text-secondary/50 bg-bg-light cursor-not-allowed line-through"
+                    }`}
+                  >
+                    {formatTime(sl.time)}
+                  </button>
+                );
+              })}
+            </div>
+          )}
+
+          {/* Tier-based warning banners for the selected slot */}
+          {selectedSlotTier === "online_only" && (
+            <div className="mt-4 rounded-xl border border-sky-300/70 bg-sky-50 px-4 py-3 flex items-start gap-3">
+              <svg className="mt-0.5 h-5 w-5 flex-shrink-0 text-sky-600" fill="none" stroke="currentColor" strokeWidth={2} viewBox="0 0 24 24" aria-hidden="true">
+                <path strokeLinecap="round" strokeLinejoin="round" d="M11.25 11.25l.041-.02a.75.75 0 011.063.852l-.708 2.836a.75.75 0 001.063.853l.041-.021M21 12a9 9 0 11-18 0 9 9 0 0118 0zm-9-3.75h.008v.008H12V8.25z" />
+              </svg>
+              <div>
+                <p className="font-body text-sm font-semibold text-sky-800">Online or phone consultation only</p>
+                <p className="mt-0.5 font-body text-sm text-sky-700">
+                  This slot closes in less than 10 minutes — there may not be enough time to reach the clinic. If you proceed, your appointment will be conducted online or by phone. To visit in person, please select a later slot.
+                </p>
+              </div>
+            </div>
+          )}
+
+          {selectedSlotTier === "closing_soon" && (
+            <div className="mt-4 rounded-xl border border-amber-300/70 bg-amber-50 px-4 py-3 flex items-start gap-3">
+              <svg className="mt-0.5 h-5 w-5 flex-shrink-0 text-amber-600" fill="none" stroke="currentColor" strokeWidth={2} viewBox="0 0 24 24" aria-hidden="true">
+                <path strokeLinecap="round" strokeLinejoin="round" d="M12 9v3.75m-9.303 3.376c-.866 1.5.217 3.374 1.948 3.374h14.71c1.73 0 2.813-1.874 1.948-3.374L13.949 3.378c-.866-1.5-3.032-1.5-3.898 0L2.697 16.126zM12 15.75h.007v.008H12v-.008z" />
+              </svg>
+              <div>
+                <p className="font-body text-sm font-semibold text-amber-800">Slot closing soon</p>
+                <p className="mt-0.5 font-body text-sm text-amber-700">
+                  This slot closes in less than 30 minutes. Please ensure you can reach the clinic on time, or choose a later slot.
+                </p>
+              </div>
             </div>
           )}
         </div>
@@ -404,12 +517,12 @@ export default function SpecialistBookPage() {
             <div className="flex items-center gap-4 pt-2">
               <button
                 type="submit"
-                disabled={submitting || !selectedTime}
+                disabled={submitting || !selectedTime || selectedSlotTier === "passed"}
                 className="rounded-lg bg-accent px-6 py-2.5 font-body text-sm font-semibold text-white hover:bg-accent-hover transition-colors disabled:opacity-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
               >
                 {submitting ? "Booking..." : "Confirm Booking"}
               </button>
-              {selectedTime && (
+              {selectedTime && selectedSlotTier !== "passed" && (
                 <p className="font-body text-sm text-text-secondary">
                   Selected: <span className="font-semibold text-text-primary">{formatTime(selectedTime)}</span>
                 </p>

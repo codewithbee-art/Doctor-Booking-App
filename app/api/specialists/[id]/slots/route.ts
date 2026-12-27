@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { supabaseAdmin } from "@/lib/supabaseAdmin";
+import { getSlotTier, nepalTodayStr } from "@/lib/slotTiming";
 
 export const dynamic = "force-dynamic";
 
@@ -36,8 +37,8 @@ export async function GET(_request: NextRequest, props: { params: Promise<{ id: 
       );
     }
 
-    // Check if visit date is in the past
-    const today = new Date().toISOString().slice(0, 10);
+    // Check if visit date is in the past (using Nepal Standard Time)
+    const today = nepalTodayStr();
     if (specialist.visit_date_ad < today) {
       return NextResponse.json(
         { success: false, error: "This specialist visit date has passed." },
@@ -71,10 +72,19 @@ export async function GET(_request: NextRequest, props: { params: Promise<{ id: 
     // Check max_patients capacity
     const maxReached = specialist.max_patients != null && totalBooked >= specialist.max_patients;
 
-    const slotsWithAvailability = slots.map((time) => ({
-      time,
-      available: !bookedTimes.has(time) && !maxReached,
-    }));
+    // Annotate each slot with its Nepal-time tier.
+    // Passed slots are marked unavailable so the client counter and UI stay correct.
+    // base_available carries the booking/capacity availability for client-side tier recomputation.
+    const slotsWithAvailability = slots.map((time) => {
+      const tier = getSlotTier(specialist.visit_date_ad, time, duration);
+      const baseAvailable = !bookedTimes.has(time) && !maxReached;
+      return {
+        time,
+        available: baseAvailable && tier !== "passed",
+        tier,
+        base_available: baseAvailable,
+      };
+    });
 
     return NextResponse.json({
       success: true,

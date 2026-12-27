@@ -48,6 +48,8 @@ export const ACTIONS = {
   ambulance:    a("Call Ambulance \u2014 102", "ambulance",       "tel:102"),
   police:       a("Call Police \u2014 100",     "police",          "tel:100"),
   whatsapp:     a("Chat with Clinic on WhatsApp", "whatsapp",    CLINIC_INFO.whatsappHref),
+  prakriti:     a("Take Prakriti Pariksha",      "prakriti pariksha", "https://prakriti.drbishnuacharya.com"),
+  simulator:    a("Play Clinic Simulator",        "clinic simulator",  "https://clinic.drbishnuacharya.com"),
 } as const;
 
 const MENU_ACTIONS: QuickAction[] = [
@@ -95,6 +97,8 @@ type Intent =
   | "human"
   | "owner"
   | "ayurveda"
+  | "prakriti"
+  | "simulator"
   | "capabilities"
   | "thanks"
   | "goodbye"
@@ -238,6 +242,22 @@ const INTENT_PATTERNS: Array<{ intent: Intent; keywords: string[] }> = [
       "learn more about ayurveda", "ayurvedic care", "more about ayurveda",
     ],
   },
+  /* 12a */
+  {
+    intent: "prakriti",
+    keywords: [
+      "prakriti", "pariksha", "dosha", "vata", "pitta", "kapha",
+      "body constitution", "constitution test", "ayurvedic assessment",
+    ],
+  },
+  /* 12b */
+  {
+    intent: "simulator",
+    keywords: [
+      "game", "simulation", "simulator", "clinic game", "play",
+      "interactive clinic", "medical game",
+    ],
+  },
   /* 13 */
   {
     intent: "capabilities",
@@ -337,10 +357,22 @@ export function getBotResponse(input: string): BotResponse {
         actions: [ACTIONS.book, ACTIONS.consultation, ACTIONS.whatsapp],
       };
 
+    case "prakriti":
+      return {
+        text: "Prakriti Pariksha is Dr. Bishnu Acharya\u2019s free, 6-minute Ayurvedic constitution assessment rooted in Charaka and Vagbhata \u2014 available in English and Nepali with no sign-up required. Answer 30 questions to discover your unique Vata, Pitta, and Kapha blend along with personalised diet and daily routine guidance.",
+        actions: [ACTIONS.prakriti, ACTIONS.book, ACTIONS.consultation],
+      };
+
+    case "simulator":
+      return {
+        text: "Dr. Bishnu\u2019s Clinic is a free, browser-based interactive clinical simulation game available in English and Nepali with voice audio. Take patient histories, inspect vitals, and prescribe medications across 450+ realistic cases and 9 medical specialties. For educational simulation only \u2014 not a substitute for professional medical advice.",
+        actions: [ACTIONS.simulator, ACTIONS.book, ACTIONS.contact],
+      };
+
     case "capabilities":
       return {
-        text: "I can help you book an appointment, find a specialist, check clinic hours and directions, view consultation information, visit the medicine shop, or contact the clinic team.",
-        actions: [ACTIONS.book, ACTIONS.specialists, ACTIONS.shop, ACTIONS.whatsapp],
+        text: "I can help you book an appointment, find a specialist, check clinic hours and directions, view consultation information, visit the medicine shop, or contact the clinic team. I can also direct you to the free Prakriti Pariksha Ayurvedic constitution test or Dr. Bishnu\u2019s Clinic interactive simulation game.",
+        actions: [ACTIONS.book, ACTIONS.specialists, ACTIONS.prakriti, ACTIONS.simulator],
       };
 
     case "thanks":

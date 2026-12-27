@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { supabaseAdmin } from "@/lib/supabaseAdmin";
 import { normalizePhone } from "@/lib/normalizePhone";
+import { getSlotTier } from "@/lib/slotTiming";
 import { generateBookingReference, generateReceiptToken, getPaymentMethodsSnapshot } from "@/lib/paymentUtils";
 import { sendBookingEmails } from "@/lib/email/sendEmails";
 import { verifyAdmin, isLinkedSpecialist } from "@/lib/adminAuth";
@@ -234,6 +235,16 @@ export async function POST(request: NextRequest) {
       );
     }
 
+    // ---- Nepal-time past-slot guard ----
+    // Reject any slot whose end time has already passed in Nepal Standard Time.
+    const slotTier = getSlotTier(appointment_date_ad!, appointment_time!, 30);
+    if (slotTier === "passed") {
+      return NextResponse.json(
+        { success: false, error: "This time slot has already passed. Please select a future time slot." },
+        { status: 400 }
+      );
+    }
+
     // ---- Mark the slot as booked ----
 
     const { error: updateError } = await supabaseAdmin
@@ -370,6 +381,14 @@ export async function POST(request: NextRequest) {
       insertData.payment_preference = payment_preference || "pay_later";
       insertData.payment_status = "unpaid";
       insertData.counselling_reason = counselling_reason?.trim() || null;
+    }
+
+    // ---- Last-minute (online_only) override ----
+    // When the slot ends in < 10 min there is no time to reach the clinic.
+    // Force phone mode and prepend a notice to the problem/reason field.
+    if (slotTier === "online_only") {
+      insertData.consultation_mode = "phone";
+      insertData.problem = `[Last-minute booking (<10 min): Online/Call only] ${insertData.problem as string}`;
     }
 
     const { data: booking, error: insertError } = await supabaseAdmin
