@@ -7,7 +7,8 @@ import {
   getBotResponse,
   getWelcomeMessage,
 } from "@/lib/chatbot";
-import { CLINIC_INFO } from "@/lib/clinicInfo";
+import { usePublicSettings } from "@/lib/usePublicSettings";
+import { deriveHrefs } from "@/lib/publicSettings";
 
 const MAX_INPUT = 300;
 
@@ -30,6 +31,33 @@ interface Props {
 }
 
 export default function ClinicChatbot({ isOpen, onClose }: Props) {
+  const { settings } = usePublicSettings();
+  const { phoneHref, emailHref, whatsappHref } = deriveHrefs(settings);
+  // Keep a ref so sendMessage's useCallback can read the latest value
+  // without being listed as a dependency (avoids stale-closure lint warning).
+  const chatbotSettingsRef = useRef({
+    clinic_name:  settings.clinic_name,
+    doctor_name:  settings.doctor_name,
+    address:      settings.address,
+    hours_days:   settings.hours_days,
+    hours_time:   settings.hours_time,
+    phone:        settings.phone,
+    phoneHref,
+    emailHref,
+    whatsappHref,
+  });
+  chatbotSettingsRef.current = {
+    clinic_name:  settings.clinic_name,
+    doctor_name:  settings.doctor_name,
+    address:      settings.address,
+    hours_days:   settings.hours_days,
+    hours_time:   settings.hours_time,
+    phone:        settings.phone,
+    phoneHref,
+    emailHref,
+    whatsappHref,
+  };
+
   const welcome = getWelcomeMessage();
   const [messages, setMessages] = useState<ChatMessage[]>(() => [
     makeMsg("assistant", welcome.text, welcome.actions),
@@ -62,7 +90,7 @@ export default function ClinicChatbot({ isOpen, onClose }: Props) {
       setResponding(true);
 
       const timer = setTimeout(() => {
-        const response = getBotResponse(trimmed);
+        const response = getBotResponse(trimmed, chatbotSettingsRef.current);
         setMessages((prev) => [
           ...prev,
           makeMsg("assistant", response.text, response.actions),
@@ -124,7 +152,7 @@ export default function ClinicChatbot({ isOpen, onClose }: Props) {
             <p className="font-body text-sm font-bold leading-none text-white">
               Neo — Clinic Assistant
             </p>
-            <p className="mt-0.5 font-body text-xs text-white/70">{CLINIC_INFO.name}</p>
+            <p className="mt-0.5 font-body text-xs text-white/70">{settings.clinic_name}</p>
           </div>
         </div>
         <button

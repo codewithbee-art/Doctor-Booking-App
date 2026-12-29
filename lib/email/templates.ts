@@ -92,20 +92,38 @@ function adminLink(path: string, label: string): string {
   return `<p style="margin:8px 0;"><a href="${url}" style="color:#1e40af;text-decoration:underline;font-size:13px;">${esc(label)}</a></p>`;
 }
 
-function layoutWrap(content: string): string {
+/** Optional brand snapshot passed from API routes into email templates. */
+export interface EmailBrand {
+  /** Displayed in the email header and footer (e.g. shop name or clinic name). */
+  name: string;
+  address?: string;
+  phone?: string;
+}
+
+/** Default brand — used if no brand is supplied by the caller. */
+const DEFAULT_BRAND: EmailBrand = {
+  name: "Dr. Bishnu Acharya Medical Practice",
+  address: "New Baneshwor, Kathmandu",
+  phone: "+977-9868617515",
+};
+
+function layoutWrap(content: string, brand?: EmailBrand): string {
+  const b = brand ?? DEFAULT_BRAND;
+  const footerParts = [esc(b.name), b.address && esc(b.address), b.phone && esc(b.phone)].filter(Boolean);
+  const footerText = footerParts.join(" &middot; ");
   return `<!DOCTYPE html>
 <html lang="en">
 <head><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1.0"></head>
 <body style="margin:0;padding:0;background:#f8fafc;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial,sans-serif;">
   <div style="max-width:600px;margin:0 auto;background:#ffffff;border:1px solid #e2e8f0;">
     <div style="background:#1e3a8a;padding:20px 24px;">
-      <h1 style="margin:0;color:#ffffff;font-size:18px;font-weight:bold;">Arogya Health Clinic</h1>
+      <h1 style="margin:0;color:#ffffff;font-size:18px;font-weight:bold;">${esc(b.name)}</h1>
     </div>
     <div style="padding:24px;">
       ${content}
     </div>
     <div style="background:#f1f5f9;padding:16px 24px;border-top:1px solid #e2e8f0;">
-      <p style="margin:0;font-size:12px;color:#64748b;text-align:center;">Arogya Health Clinic &middot; Kathmandu, Nepal &middot; 01-5555555</p>
+      <p style="margin:0;font-size:12px;color:#64748b;text-align:center;">${footerText}</p>
     </div>
   </div>
 </body>
@@ -141,7 +159,7 @@ export interface OrderEmailData {
   createdAt: string;
 }
 
-export function orderCustomerHtml(d: OrderEmailData): string {
+export function orderCustomerHtml(d: OrderEmailData, brand?: EmailBrand): string {
   let itemsHtml = `<table style="width:100%;border-collapse:collapse;font-size:14px;margin:12px 0;">
     <tr style="background:#f1f5f9;"><th style="text-align:left;padding:8px;border:1px solid #e2e8f0;">Item</th><th style="text-align:center;padding:8px;border:1px solid #e2e8f0;">Qty</th><th style="text-align:right;padding:8px;border:1px solid #e2e8f0;">Price</th><th style="text-align:right;padding:8px;border:1px solid #e2e8f0;">Subtotal</th></tr>`;
   for (const item of d.items) {
@@ -188,7 +206,7 @@ export function orderCustomerHtml(d: OrderEmailData): string {
 
     ${receiptButton("order", d.receiptToken)}
   `;
-  return layoutWrap(content);
+  return layoutWrap(content, brand);
 }
 
 export function orderCustomerText(d: OrderEmailData): string {
@@ -211,7 +229,7 @@ export function orderCustomerText(d: OrderEmailData): string {
 /*  Shop Order — Admin                                                 */
 /* ------------------------------------------------------------------ */
 
-export function orderAdminHtml(d: OrderEmailData): string {
+export function orderAdminHtml(d: OrderEmailData, brand?: EmailBrand): string {
   let itemsList = "";
   for (const item of d.items) {
     itemsList += `<li style="margin:2px 0;font-size:14px;">${esc(item.product_name_snapshot)} x${item.quantity} — NPR ${item.subtotal.toLocaleString()}${item.requires_consultation_snapshot ? ' <span style="color:#b45309;">(Consultation required)</span>' : ""}</li>`;
@@ -239,7 +257,7 @@ export function orderAdminHtml(d: OrderEmailData): string {
     ${adminLink("/admin/orders", "View in Admin Panel")}
     ${receiptButton("order", d.receiptToken)}
   `;
-  return layoutWrap(content);
+  return layoutWrap(content, brand);
 }
 
 export function orderAdminText(d: OrderEmailData): string {
@@ -284,7 +302,7 @@ function modeLabel(m: string | null): string {
   return "—";
 }
 
-export function bookingPatientHtml(d: BookingEmailData): string {
+export function bookingPatientHtml(d: BookingEmailData, brand?: EmailBrand): string {
   const isCounselling = d.bookingType === "counselling";
   const typeLabel = isCounselling ? "Private Counselling Booking" : "Booking";
 
@@ -309,7 +327,7 @@ export function bookingPatientHtml(d: BookingEmailData): string {
     ${paymentMethodsHtml(d.paymentMethodsSnapshot, d.bookingReference)}
     ${receiptButton("booking", d.receiptToken)}
   `;
-  return layoutWrap(content);
+  return layoutWrap(content, brand);
 }
 
 export function bookingPatientText(d: BookingEmailData): string {
@@ -333,7 +351,7 @@ export function bookingPatientText(d: BookingEmailData): string {
 /*  Booking — Admin (regular + counselling)                            */
 /* ------------------------------------------------------------------ */
 
-export function bookingAdminHtml(d: BookingEmailData): string {
+export function bookingAdminHtml(d: BookingEmailData, brand?: EmailBrand): string {
   const isCounselling = d.bookingType === "counselling";
   const typeLabel = isCounselling ? "Private Counselling Booking" : "Booking";
 
@@ -356,7 +374,7 @@ export function bookingAdminHtml(d: BookingEmailData): string {
 
     ${adminLink("/admin/dashboard", "View in Admin Panel")}
   `;
-  return layoutWrap(content);
+  return layoutWrap(content, brand);
 }
 
 export function bookingAdminText(d: BookingEmailData): string {
@@ -393,7 +411,7 @@ export interface SpecialistBookingEmailData {
   createdAt: string;
 }
 
-export function specialistPatientHtml(d: SpecialistBookingEmailData): string {
+export function specialistPatientHtml(d: SpecialistBookingEmailData, brand?: EmailBrand): string {
   const content = `
     <h2 style="margin:0 0 4px;color:#1e293b;font-size:20px;">Specialist Booking Received</h2>
     <p style="margin:0 0 16px;color:#64748b;font-size:14px;">Thank you, ${esc(d.patientName)}. Your specialist booking has been received.</p>
@@ -414,7 +432,7 @@ export function specialistPatientHtml(d: SpecialistBookingEmailData): string {
     ${paymentMethodsHtml(d.paymentMethodsSnapshot, d.bookingReference)}
     ${receiptButton("booking", d.receiptToken)}
   `;
-  return layoutWrap(content);
+  return layoutWrap(content, brand);
 }
 
 export function specialistPatientText(d: SpecialistBookingEmailData): string {
@@ -436,7 +454,7 @@ export function specialistPatientText(d: SpecialistBookingEmailData): string {
 /*  Specialist Booking — Admin                                         */
 /* ------------------------------------------------------------------ */
 
-export function specialistAdminHtml(d: SpecialistBookingEmailData): string {
+export function specialistAdminHtml(d: SpecialistBookingEmailData, brand?: EmailBrand): string {
   const content = `
     <h2 style="margin:0 0 4px;color:#1e293b;font-size:20px;">New Specialist Booking</h2>
     <p style="margin:0 0 16px;color:#64748b;font-size:14px;">A new specialist booking has been received.</p>
@@ -458,7 +476,7 @@ export function specialistAdminHtml(d: SpecialistBookingEmailData): string {
 
     ${adminLink("/admin/specialist-bookings", "View in Admin Panel")}
   `;
-  return layoutWrap(content);
+  return layoutWrap(content, brand);
 }
 
 export function specialistAdminText(d: SpecialistBookingEmailData): string {

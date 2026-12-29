@@ -4,6 +4,7 @@ import { useState, useMemo, useEffect } from "react";
 import Link from "next/link";
 import ProductImage from "@/components/ProductImage";
 import { useCart, computeMaxQty, type CartItem } from "@/contexts/CartContext";
+import { usePublicSettings } from "@/lib/usePublicSettings";
 
 /* ------------------------------------------------------------------ */
 /*  Helpers                                                            */
@@ -35,6 +36,12 @@ interface OrderSuccessData {
 
 export default function CartPage() {
   const { items, totalItems, subtotal, removeItem, updateQuantity, clearCart } = useCart();
+  const { settings } = usePublicSettings();
+
+  // Shop delivery fee helpers
+  const defaultFee = settings.default_delivery_fee; // null | 0 | positive
+  const deliveryFeeNote = settings.delivery_fee_note || "Admin will verify your order and notify you of the delivery fee.";
+  const minDeliveryAmount = settings.min_delivery_order_amount ?? 0;
 
   // Fulfillment
   const [fulfillment, setFulfillment] = useState<FulfillmentMethod>("pickup");
@@ -101,6 +108,10 @@ export default function CartPage() {
     e.preventDefault();
     setError(null);
 
+    if (settings.shop_orders_paused) {
+      setError(settings.shop_closed_message || "Our online shop is temporarily closed for orders.");
+      return;
+    }
     if (!customerName.trim()) { setError("Please enter your name."); return; }
     if (!customerPhone.trim()) { setError("Please enter your phone number."); return; }
     if (effectiveFulfillment === "delivery" && !deliveryArea) {
@@ -112,6 +123,10 @@ export default function CartPage() {
       return;
     }
     if (items.length === 0) { setError("Your cart is empty."); return; }
+    if (effectiveFulfillment === "delivery" && minDeliveryAmount > 0 && subtotal < minDeliveryAmount) {
+      setError(`Minimum order for home delivery is NPR ${minDeliveryAmount}. Add NPR ${minDeliveryAmount - subtotal} more to place a delivery order.`);
+      return;
+    }
 
     setSubmitting(true);
     try {
@@ -391,6 +406,32 @@ export default function CartPage() {
 
           {/* ---- Right: Order Summary + Form --------------------- */}
           <div className="space-y-6">
+            {/* Shop-paused banner */}
+            {settings.shop_orders_paused && (
+              <div className="rounded-xl border border-red-200 bg-red-50 px-4 py-3">
+                <p className="font-body text-sm font-semibold text-red-700">
+                  {settings.shop_closed_message || "Our online shop is temporarily closed for orders."}
+                </p>
+              </div>
+            )}
+
+            {/* Shop notice banner */}
+            {!settings.shop_orders_paused && settings.shop_notice_enabled && settings.shop_notice_message && (
+              <div className="rounded-xl border border-amber-200 bg-amber-50 px-4 py-3">
+                <p className="font-body text-sm text-amber-800">{settings.shop_notice_message}</p>
+              </div>
+            )}
+
+            {/* Min delivery order warning */}
+            {effectiveFulfillment === "delivery" && minDeliveryAmount > 0 && subtotal < minDeliveryAmount && (
+              <div className="rounded-xl border border-orange-200 bg-orange-50 px-4 py-3">
+                <p className="font-body text-sm text-orange-800">
+                  Minimum order for home delivery is <strong>NPR {minDeliveryAmount}</strong>.
+                  Add <strong>NPR {minDeliveryAmount - subtotal}</strong> more to qualify.
+                </p>
+              </div>
+            )}
+
             {/* Order Summary */}
             <div className="rounded-xl border border-slate-200 bg-white p-5">
               <h2 className="font-heading text-lg font-bold text-text-primary mb-4">Order Summary</h2>
@@ -400,9 +441,15 @@ export default function CartPage() {
                   <span className="font-semibold text-text-primary">NPR {subtotal}</span>
                 </div>
                 {effectiveFulfillment === "delivery" ? (
-                  <div className="flex justify-between">
+                  <div className="flex justify-between items-baseline">
                     <span className="text-text-secondary">Delivery Fee</span>
-                    <span className="font-semibold text-amber-700 text-xs">To be confirmed</span>
+                    {defaultFee === null ? (
+                      <span className="font-semibold text-amber-700 text-xs">To be confirmed</span>
+                    ) : defaultFee === 0 ? (
+                      <span className="font-semibold text-green-700">Free Delivery</span>
+                    ) : (
+                      <span className="font-semibold text-text-primary">NPR {defaultFee}</span>
+                    )}
                   </div>
                 ) : (
                   <div className="flex justify-between">
@@ -412,12 +459,16 @@ export default function CartPage() {
                 )}
                 <div className="border-t border-border pt-2 flex justify-between">
                   <span className="font-semibold text-text-primary">
-                    {effectiveFulfillment === "delivery" ? "Estimated Total" : "Total"}
+                    {effectiveFulfillment === "delivery" && defaultFee === null ? "Estimated Total" : "Total"}
                   </span>
-                  <span className="text-lg font-bold text-primary">NPR {subtotal}</span>
+                  <span className="text-lg font-bold text-primary">
+                    NPR {effectiveFulfillment === "delivery" && defaultFee != null && defaultFee > 0
+                      ? subtotal + defaultFee
+                      : subtotal}
+                  </span>
                 </div>
-                {effectiveFulfillment === "delivery" && (
-                  <p className="font-body text-[11px] text-text-secondary">Final total including delivery fee will be confirmed by our team.</p>
+                {effectiveFulfillment === "delivery" && defaultFee === null && (
+                  <p className="font-body text-[11px] text-text-secondary">{deliveryFeeNote}</p>
                 )}
               </div>
             </div>
@@ -624,10 +675,18 @@ export default function CartPage() {
             {/* Submit button */}
             <button
               type="submit"
-              disabled={submitting || items.length === 0}
+              disabled={submitting || items.length === 0 || settings.shop_orders_paused}
               className="w-full rounded-xl bg-accent px-6 py-4 font-body text-base font-semibold text-white shadow-sm hover:bg-accent-hover transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
             >
-              {submitting ? "Submitting Order…" : `Place Order Request — NPR ${subtotal}${effectiveFulfillment === "delivery" ? " (estimated)" : ""}`}
+              {settings.shop_orders_paused
+                ? "Shop Temporarily Closed"
+                : submitting
+                ? "Submitting Order…"
+                : effectiveFulfillment === "delivery" && defaultFee != null && defaultFee > 0
+                ? `Place Order — NPR ${subtotal + defaultFee}`
+                : effectiveFulfillment === "delivery"
+                ? `Place Order — NPR ${subtotal} (+ delivery)`
+                : `Place Order — NPR ${subtotal}`}
             </button>
 
             <p className="font-body text-xs text-text-secondary text-center">

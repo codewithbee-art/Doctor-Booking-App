@@ -4,6 +4,7 @@ import { useEffect, useState, useMemo } from "react";
 import Link from "next/link";
 import ProductCard from "@/components/ProductCard";
 import PageHero from "@/components/PageHero";
+import { usePublicSettings } from "@/lib/usePublicSettings";
 
 // Change this path to use a page-specific hero image when available
 const SHOP_HERO_IMAGE = "/Images/PageHero/shop7.jpg";
@@ -41,6 +42,7 @@ const CATEGORY_LABELS: Record<string, string> = {
 };
 
 export default function ShopPage() {
+  const { settings } = usePublicSettings();
   const [products, setProducts] = useState<ShopProduct[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -84,10 +86,26 @@ export default function ShopPage() {
       {/* Hero */}
       <PageHero
         title="Medicine Shop"
-        subtitle="Browse our range of quality medicines and health products"
+        subtitle={settings.shop_name ? settings.shop_name : "Browse our range of quality medicines and health products"}
         breadcrumb={{ label: "Back to Home", href: "/" }}
         backgroundImage={SHOP_HERO_IMAGE}
       />
+
+      {/* Shop-paused banner */}
+      {settings.shop_orders_paused && (
+        <div className="bg-red-50 border-b border-red-200 px-4 py-3 text-center">
+          <p className="font-body text-sm font-semibold text-red-700">
+            {settings.shop_closed_message || "Our online shop is temporarily closed for orders. Please check back soon or contact the clinic."}
+          </p>
+        </div>
+      )}
+
+      {/* Shop notice banner */}
+      {!settings.shop_orders_paused && settings.shop_notice_enabled && settings.shop_notice_message && (
+        <div className="bg-amber-50 border-b border-amber-200 px-4 py-3 text-center">
+          <p className="font-body text-sm text-amber-800">{settings.shop_notice_message}</p>
+        </div>
+      )}
 
       <div className="mx-auto max-w-7xl px-4 py-8 md:py-12">
         {/* Search + Filters */}

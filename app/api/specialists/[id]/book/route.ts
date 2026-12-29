@@ -275,6 +275,19 @@ export async function POST(request: NextRequest, props: { params: Promise<{ id: 
       );
     }
 
+    // ---- Fetch clinic settings for email branding ----
+    let specBrand: { name: string; address?: string; phone?: string } | undefined;
+    try {
+      const { data: sRow } = await supabaseAdmin
+        .from("clinic_settings")
+        .select("clinic_name, address, phone")
+        .eq("id", 1)
+        .single();
+      if (sRow) {
+        specBrand = { name: sRow.clinic_name || "Dr. Bishnu Acharya Medical Practice", address: sRow.address, phone: sRow.phone };
+      }
+    } catch { /* use default brand */ }
+
     // ---- Send emails (never blocks response) ----
     let emailSent = false;
     let adminEmailSent = false;
@@ -294,7 +307,7 @@ export async function POST(request: NextRequest, props: { params: Promise<{ id: 
         consultationFee: specialist.consultation_fee ?? null,
         paymentMethodsSnapshot: paymentMethodsSnapshot.length > 0 ? paymentMethodsSnapshot : null,
         createdAt: new Date().toISOString(),
-      });
+      }, specBrand);
       emailSent = emailResult.customerEmailSent;
       adminEmailSent = emailResult.adminEmailSent;
     } catch (err) {

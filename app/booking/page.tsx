@@ -7,6 +7,8 @@ import TimeSlotPicker, { TimeSlot } from "@/components/TimeSlotPicker";
 import BookingForm, { BookingFormData } from "@/components/BookingForm";
 import { formatBS } from "@/lib/dateConvert";
 import { getSlotTier } from "@/lib/slotTiming";
+import { usePublicSettings } from "@/lib/usePublicSettings";
+import { deriveHrefs } from "@/lib/publicSettings";
 
 type Step = "pick" | "details" | "success";
 
@@ -52,6 +54,8 @@ function formatDisplayTime(timeStr: string) {
 function BookingPageInner() {
   const searchParams = useSearchParams();
   const isCounselling = searchParams.get("type") === "counselling";
+  const { settings } = usePublicSettings();
+  const { phoneHref } = deriveHrefs(settings);
 
   const [step, setStep] = useState<Step>("pick");
   const [selectedDate, setSelectedDate] = useState<string | null>(null);
@@ -364,7 +368,7 @@ function BookingPageInner() {
                 </a>
               )}
               <a
-                href="tel:+977-9868617515"
+                href={phoneHref}
                 className="flex items-center gap-2 rounded-lg border border-border bg-white px-6 py-3 font-body text-base font-semibold text-text-primary hover:bg-bg-light transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
               >
                 <svg className="h-4 w-4 text-primary" fill="none" stroke="currentColor" strokeWidth={2} viewBox="0 0 24 24">
@@ -575,8 +579,8 @@ function BookingPageInner() {
               </svg>
               <p className="font-body text-sm text-text-secondary leading-relaxed">
                 Need help? Call us at{" "}
-                <a href="tel:+977-9868617515" className="font-semibold text-primary underline underline-offset-2 hover:text-primary-dark">
-                  +977-9868617515
+                <a href={phoneHref} className="font-semibold text-primary underline underline-offset-2 hover:text-primary-dark">
+                  {settings.phone}
                 </a>{" "}
                 and we will book your appointment over the phone.
               </p>

@@ -15,7 +15,10 @@ import {
   specialistPatientText,
   specialistAdminHtml,
   specialistAdminText,
+  EmailBrand,
 } from "./templates";
+
+export type { EmailBrand };
 
 export type { OrderEmailData, BookingEmailData, SpecialistBookingEmailData };
 
@@ -28,7 +31,7 @@ interface EmailResult {
 /*  Shop order emails                                                  */
 /* ------------------------------------------------------------------ */
 
-export async function sendOrderEmails(data: OrderEmailData): Promise<EmailResult> {
+export async function sendOrderEmails(data: OrderEmailData, brand?: EmailBrand): Promise<EmailResult> {
   const result: EmailResult = { customerEmailSent: false, adminEmailSent: false };
 
   // Customer email
@@ -37,7 +40,7 @@ export async function sendOrderEmails(data: OrderEmailData): Promise<EmailResult
       result.customerEmailSent = await sendEmail({
         to: data.customerEmail,
         subject: `Order Received: ${data.orderNumber}`,
-        html: orderCustomerHtml(data),
+        html: orderCustomerHtml(data, brand),
         text: orderCustomerText(data),
       });
     } catch (err) {
@@ -51,7 +54,7 @@ export async function sendOrderEmails(data: OrderEmailData): Promise<EmailResult
       result.adminEmailSent = await sendEmail({
         to: ADMIN_EMAIL,
         subject: `New Shop Order: ${data.orderNumber}`,
-        html: orderAdminHtml(data),
+        html: orderAdminHtml(data, brand),
         text: orderAdminText(data),
       });
     } catch (err) {
@@ -66,7 +69,7 @@ export async function sendOrderEmails(data: OrderEmailData): Promise<EmailResult
 /*  Booking emails (regular + counselling)                             */
 /* ------------------------------------------------------------------ */
 
-export async function sendBookingEmails(data: BookingEmailData): Promise<EmailResult> {
+export async function sendBookingEmails(data: BookingEmailData, brand?: EmailBrand): Promise<EmailResult> {
   const result: EmailResult = { customerEmailSent: false, adminEmailSent: false };
   const isCounselling = data.bookingType === "counselling";
 
@@ -80,7 +83,7 @@ export async function sendBookingEmails(data: BookingEmailData): Promise<EmailRe
       result.customerEmailSent = await sendEmail({
         to: data.patientEmail,
         subject: `${subjectPrefix}: ${data.bookingReference}`,
-        html: bookingPatientHtml(data),
+        html: bookingPatientHtml(data, brand),
         text: bookingPatientText(data),
       });
     } catch (err) {
@@ -98,7 +101,7 @@ export async function sendBookingEmails(data: BookingEmailData): Promise<EmailRe
       result.adminEmailSent = await sendEmail({
         to: ADMIN_EMAIL,
         subject: `${subjectPrefix}: ${data.bookingReference}`,
-        html: bookingAdminHtml(data),
+        html: bookingAdminHtml(data, brand),
         text: bookingAdminText(data),
       });
     } catch (err) {
@@ -114,7 +117,8 @@ export async function sendBookingEmails(data: BookingEmailData): Promise<EmailRe
 /* ------------------------------------------------------------------ */
 
 export async function sendSpecialistBookingEmails(
-  data: SpecialistBookingEmailData
+  data: SpecialistBookingEmailData,
+  brand?: EmailBrand
 ): Promise<EmailResult> {
   const result: EmailResult = { customerEmailSent: false, adminEmailSent: false };
 
@@ -124,7 +128,7 @@ export async function sendSpecialistBookingEmails(
       result.customerEmailSent = await sendEmail({
         to: data.patientEmail,
         subject: `Specialist Booking Received: ${data.bookingReference}`,
-        html: specialistPatientHtml(data),
+        html: specialistPatientHtml(data, brand),
         text: specialistPatientText(data),
       });
     } catch (err) {
@@ -138,7 +142,7 @@ export async function sendSpecialistBookingEmails(
       result.adminEmailSent = await sendEmail({
         to: ADMIN_EMAIL,
         subject: `New Specialist Booking: ${data.bookingReference}`,
-        html: specialistAdminHtml(data),
+        html: specialistAdminHtml(data, brand),
         text: specialistAdminText(data),
       });
     } catch (err) {

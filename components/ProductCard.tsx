@@ -4,6 +4,7 @@ import { useState } from "react";
 import Link from "next/link";
 import ProductImage from "@/components/ProductImage";
 import { useCart, computeMaxQty } from "@/contexts/CartContext";
+import { usePublicSettings } from "@/lib/usePublicSettings";
 
 interface ProductCardProps {
   id: string;
@@ -55,12 +56,14 @@ export default function ProductCard({
   requires_consultation, allow_delivery, allow_pickup,
 }: ProductCardProps) {
   const { addItem, getItemQuantity } = useCart();
+  const { settings } = usePublicSettings();
   const [added, setAdded] = useState(false);
   const inCart = getItemQuantity(id);
 
   // A product is purchasable only when stock_status is in_stock or low_stock
-  // AND the advertised stock_quantity is greater than zero.
+  // AND the advertised stock_quantity is greater than zero AND orders aren't paused.
   const canAdd =
+    !settings.shop_orders_paused &&
     stock_status !== "out_of_stock" &&
     stock_status !== "hidden" &&
     stock_quantity > 0;
@@ -170,7 +173,9 @@ export default function ProductCard({
               }`}
               aria-label={`Add ${name} to cart`}
             >
-              {!canAdd
+              {settings.shop_orders_paused
+                ? "Shop Closed"
+                : !canAdd
                 ? "Out of Stock"
                 : atLimit
                 ? `Max ${maxQty} in cart`

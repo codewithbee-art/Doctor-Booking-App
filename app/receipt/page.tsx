@@ -70,9 +70,20 @@ interface BookingReceiptData {
 /*  Helpers                                                            */
 /* ------------------------------------------------------------------ */
 
-const CLINIC_NAME = "Arogya Health Clinic";
-const CLINIC_PHONE = "01-5555555";
-const CLINIC_ADDRESS = "Kathmandu, Nepal";
+/** Brand info passed from ReceiptContent down to each receipt sub-component. */
+interface ReceiptBrand {
+  orderName: string;   // shop name for order receipts
+  clinicName: string;  // clinic name for booking receipts
+  address: string;
+  phone: string;
+}
+
+const DEFAULT_RECEIPT_BRAND: ReceiptBrand = {
+  orderName: "Laxmi Narayan Ayurveda Pharma",
+  clinicName: "Dr. Bishnu Acharya Medical Practice",
+  address: "New Baneshwor, Kathmandu",
+  phone: "+977-9868617515",
+};
 
 function formatDate(iso: string): string {
   return new Date(iso).toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric" });
@@ -136,7 +147,7 @@ function PaymentMethodsDisplay({ methods, reference }: { methods: PaymentMethodS
 /*  Order Receipt                                                      */
 /* ------------------------------------------------------------------ */
 
-function OrderReceipt({ data }: { data: OrderReceiptData }) {
+function OrderReceipt({ data, brand }: { data: OrderReceiptData; brand: ReceiptBrand }) {
   const isDelivery = data.fulfillment_method === "delivery";
   const needsConfirmation = data.has_consultation_items || isDelivery;
   const reference = data.payment_reference || data.order_number;
@@ -145,8 +156,8 @@ function OrderReceipt({ data }: { data: OrderReceiptData }) {
     <div className="receipt-content mx-auto max-w-2xl">
       {/* Header */}
       <div className="text-center mb-6 border-b border-slate-200 pb-6">
-        <h1 className="font-heading text-xl font-bold text-slate-900">{CLINIC_NAME}</h1>
-        <p className="font-body text-xs text-slate-500 mt-1">{CLINIC_ADDRESS} | {CLINIC_PHONE}</p>
+        <h1 className="font-heading text-xl font-bold text-slate-900">{brand.orderName}</h1>
+        <p className="font-body text-xs text-slate-500 mt-1">{brand.address} | {brand.phone}</p>
         <h2 className="font-body text-lg font-semibold text-primary mt-3">Order Receipt / Invoice</h2>
       </div>
 
@@ -254,7 +265,7 @@ function OrderReceipt({ data }: { data: OrderReceiptData }) {
 
       {/* Footer */}
       <div className="mt-8 border-t border-slate-200 pt-4 text-center font-body text-xs text-slate-400">
-        <p>Thank you for your order. For queries, call {CLINIC_PHONE}.</p>
+        <p>Thank you for your order. For queries, call {brand.phone}.</p>
         <p className="mt-1">This receipt was generated on {formatDate(new Date().toISOString())}.</p>
       </div>
     </div>
@@ -265,7 +276,7 @@ function OrderReceipt({ data }: { data: OrderReceiptData }) {
 /*  Booking Receipt                                                    */
 /* ------------------------------------------------------------------ */
 
-function BookingReceipt({ data }: { data: BookingReceiptData }) {
+function BookingReceipt({ data, brand }: { data: BookingReceiptData; brand: ReceiptBrand }) {
   const reference = data.display_reference;
   const typeLabel = data.booking_type === "specialist" ? "Specialist Appointment" : data.booking_type === "counselling" ? "Private Counselling" : "Appointment";
   const fee = data.consultation_fee;
@@ -274,8 +285,8 @@ function BookingReceipt({ data }: { data: BookingReceiptData }) {
     <div className="receipt-content mx-auto max-w-2xl">
       {/* Header */}
       <div className="text-center mb-6 border-b border-slate-200 pb-6">
-        <h1 className="font-heading text-xl font-bold text-slate-900">{CLINIC_NAME}</h1>
-        <p className="font-body text-xs text-slate-500 mt-1">{CLINIC_ADDRESS} | {CLINIC_PHONE}</p>
+        <h1 className="font-heading text-xl font-bold text-slate-900">{brand.clinicName}</h1>
+        <p className="font-body text-xs text-slate-500 mt-1">{brand.address} | {brand.phone}</p>
         <h2 className="font-body text-lg font-semibold text-primary mt-3">Booking Receipt</h2>
       </div>
 
@@ -440,7 +451,7 @@ function BookingReceipt({ data }: { data: BookingReceiptData }) {
 
       {/* Footer */}
       <div className="mt-8 border-t border-slate-200 pt-4 text-center font-body text-xs text-slate-400">
-        <p>Thank you for booking with us. For queries, call {CLINIC_PHONE}.</p>
+        <p>Thank you for booking with us. For queries, call {brand.phone}.</p>
         <p className="mt-1">This receipt was generated on {formatDate(new Date().toISOString())}.</p>
       </div>
     </div>
@@ -460,6 +471,24 @@ function ReceiptContent() {
   const [error, setError] = useState<string | null>(null);
   const [orderData, setOrderData] = useState<OrderReceiptData | null>(null);
   const [bookingData, setBookingData] = useState<BookingReceiptData | null>(null);
+  const [brand, setBrand] = useState<ReceiptBrand>(DEFAULT_RECEIPT_BRAND);
+
+  // Fetch public settings for dynamic branding (runs once, non-blocking on error).
+  useEffect(() => {
+    fetch("/api/public/settings")
+      .then((r) => r.json())
+      .then((d) => {
+        if (d?.settings) {
+          setBrand({
+            orderName:  d.settings.shop_name   || DEFAULT_RECEIPT_BRAND.orderName,
+            clinicName: d.settings.clinic_name  || DEFAULT_RECEIPT_BRAND.clinicName,
+            address:    d.settings.address      || DEFAULT_RECEIPT_BRAND.address,
+            phone:      d.settings.phone        || DEFAULT_RECEIPT_BRAND.phone,
+          });
+        }
+      })
+      .catch(() => {/* keep defaults */});
+  }, []);
 
   useEffect(() => {
     if (!type || !token) {
@@ -551,8 +580,8 @@ function ReceiptContent() {
       </div>
 
       <div className="px-4 py-8 print:py-4">
-        {orderData && <OrderReceipt data={orderData} />}
-        {bookingData && <BookingReceipt data={bookingData} />}
+        {orderData && <OrderReceipt data={orderData} brand={brand} />}
+        {bookingData && <BookingReceipt data={bookingData} brand={brand} />}
       </div>
     </main>
   );

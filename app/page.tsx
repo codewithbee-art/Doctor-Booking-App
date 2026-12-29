@@ -7,6 +7,8 @@ import ShopPreview from "@/components/ShopPreview";
 import HeroParticles from "@/components/HeroParticles";
 import DoctorNameAnimation from "@/components/DoctorNameAnimation";
 import { buildMetadata } from "@/lib/seo";
+import { getServerSettings } from "@/lib/serverSettings";
+import { deriveHrefs } from "@/lib/publicSettings";
 
 export const dynamic = "force-dynamic";
 
@@ -62,7 +64,9 @@ const services = [
   },
 ];
 
-export default function HomePage() {
+export default async function HomePage() {
+  const settings = await getServerSettings();
+  const { phoneHref } = deriveHrefs(settings);
   return (
     <>
       {/* Hero Section */}
@@ -612,10 +616,14 @@ export default function HomePage() {
             Ready to Book Your Appointment?
           </h2>
           <p className="mb-2 font-body text-lg text-white/80">
-            Available Sunday to Saturday, 9 AM &ndash; 5 PM
+            Available {settings.hours_days}, {settings.hours_time}
           </p>
           <p className="mb-8 font-body text-base text-white/60">
-            Call us at +977-9868617515 or book online
+            {settings.phone ? (
+              <>Call us at <a href={phoneHref} className="underline underline-offset-2">{settings.phone}</a> or book online</>
+            ) : (
+              "Book your appointment online"
+            )}
           </p>
           <Link
             href="/booking"
