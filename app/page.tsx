@@ -102,18 +102,12 @@ export default function HomePage() {
               </p>
 
               {/* Buttons */}
-              <div className="flex flex-col gap-3 pt-2 sm:flex-row sm:flex-wrap sm:items-center sm:gap-4">
-                <Link
-                  href="/booking"
-                  className="rounded-lg bg-accent px-8 py-3 text-center font-body text-base font-semibold text-white shadow-sm hover:bg-accent-hover transition-colors"
-                >
-                  Book Appointment
-                </Link>
+              <div className="flex w-full flex-col gap-3 pt-2 sm:grid sm:grid-cols-2 sm:gap-3 xl:flex xl:flex-row xl:flex-nowrap xl:items-center xl:justify-start xl:gap-3">
                 <a
                   href="https://prakriti.drbishnuacharya.com"
                   target="_blank"
                   rel="noopener noreferrer"
-                  className="inline-flex items-center justify-center gap-2 whitespace-nowrap rounded-lg border border-amber-300 bg-amber-50 px-8 py-3 text-center font-body text-base font-semibold text-amber-950 shadow-sm transition-colors hover:bg-amber-100"
+                  className="inline-flex w-full items-center justify-center gap-2 whitespace-nowrap rounded-lg border border-amber-400 bg-amber-100 px-8 py-3 text-center font-body text-base font-semibold text-amber-950 shadow-sm transition-colors hover:bg-amber-200 sm:col-span-2 xl:w-auto"
                 >
                   <svg
                     xmlns="http://www.w3.org"
@@ -132,8 +126,14 @@ export default function HomePage() {
                   Take Free Prakriti Test
                 </a>
                 <Link
+                  href="/booking"
+                  className="w-full whitespace-nowrap rounded-lg bg-accent px-8 py-3 text-center font-body text-base font-semibold text-white shadow-sm transition-colors hover:bg-accent-hover xl:w-auto"
+                >
+                  Book Appointment
+                </Link>
+                <Link
                   href="/shop"
-                  className="rounded-lg border-2 border-primary px-8 py-3 text-center font-body text-base font-semibold text-primary hover:bg-primary hover:text-white transition-colors"
+                  className="w-full whitespace-nowrap rounded-lg border-2 border-primary px-8 py-3 text-center font-body text-base font-semibold text-primary transition-colors hover:bg-primary hover:text-white xl:w-auto"
                 >
                   Visit Shop
                 </Link>
