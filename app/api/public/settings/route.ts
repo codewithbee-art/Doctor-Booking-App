@@ -2,22 +2,21 @@ import { NextResponse } from "next/server";
 import { supabaseAdmin } from "@/lib/supabaseAdmin";
 import { DEFAULT_SETTINGS } from "@/lib/publicSettings";
 
+export const dynamic = "force-dynamic";
+
+const NO_CACHE = { "Cache-Control": "no-store, max-age=0" };
+
 /** Returns safe public clinic & shop settings needed by storefront consumers. */
 export async function GET() {
   try {
     const { data, error } = await supabaseAdmin
-      .from("clinic_settings")
+      .from("site_settings")
       .select("*")
       .eq("id", 1)
-      .single();
+      .maybeSingle();
 
     if (error || !data) {
-      return NextResponse.json(
-        { settings: DEFAULT_SETTINGS },
-        {
-          headers: { "Cache-Control": "public, max-age=120, stale-while-revalidate=300" },
-        }
-      );
+      return NextResponse.json({ settings: DEFAULT_SETTINGS }, { headers: NO_CACHE });
     }
 
     // Return only public-safe fields (omit nothing here — all fields are safe
@@ -51,20 +50,12 @@ export async function GET() {
                                    ? Number(data.min_delivery_order_amount)
                                    : 0,
       low_stock_threshold:       data.low_stock_threshold       ?? 5,
+      hero_image_url:            data.hero_image_url            ?? "",
+      about_image_url:           data.about_image_url           ?? "",
     };
 
-    return NextResponse.json(
-      { settings },
-      {
-        headers: { "Cache-Control": "public, max-age=120, stale-while-revalidate=300" },
-      }
-    );
+    return NextResponse.json({ settings }, { headers: NO_CACHE });
   } catch {
-    return NextResponse.json(
-      { settings: DEFAULT_SETTINGS },
-      {
-        headers: { "Cache-Control": "public, max-age=30" },
-      }
-    );
+    return NextResponse.json({ settings: DEFAULT_SETTINGS }, { headers: NO_CACHE });
   }
 }

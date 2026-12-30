@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
+import { revalidatePath } from "next/cache";
 import { verifyAdmin } from "@/lib/adminAuth";
 import { supabaseAdmin } from "@/lib/supabaseAdmin";
 
@@ -15,16 +16,17 @@ export async function GET(request: NextRequest) {
   if (auth instanceof NextResponse) return auth;
 
   const { data, error } = await supabaseAdmin
-    .from("clinic_settings")
+    .from("site_settings")
     .select(SHOP_COLUMNS)
     .eq("id", 1)
-    .single();
+    .maybeSingle();
 
   if (error) {
+    console.error("[settings/shop GET]", error);
     return NextResponse.json({ error: "Failed to fetch shop settings." }, { status: 500 });
   }
 
-  return NextResponse.json({ settings: data });
+  return NextResponse.json({ settings: data ?? {} });
 }
 
 export async function PATCH(request: NextRequest) {
@@ -116,15 +118,17 @@ export async function PATCH(request: NextRequest) {
   }
 
   const { data, error } = await supabaseAdmin
-    .from("clinic_settings")
+    .from("site_settings")
     .update(updates)
     .eq("id", 1)
     .select(SHOP_COLUMNS)
-    .single();
+    .maybeSingle();
 
   if (error) {
+    console.error("[settings/shop PATCH]", error);
     return NextResponse.json({ error: "Failed to update shop settings." }, { status: 500 });
   }
 
+  revalidatePath("/", "layout");
   return NextResponse.json({ success: true, settings: data });
 }

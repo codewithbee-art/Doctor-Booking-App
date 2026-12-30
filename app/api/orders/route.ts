@@ -227,7 +227,7 @@ export async function POST(request: NextRequest) {
 
         // Fetch clinic settings for email branding (order emails use shop name).
         const { data: settingsRow } = await supabaseAdmin
-          .from("clinic_settings")
+          .from("site_settings")
           .select("shop_name, address, phone")
           .eq("id", 1)
           .single();

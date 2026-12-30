@@ -415,7 +415,7 @@ export async function POST(request: NextRequest) {
     let bookingBrand: { name: string; address?: string; phone?: string } | undefined;
     try {
       const { data: sRow } = await supabaseAdmin
-        .from("clinic_settings")
+        .from("site_settings")
         .select("clinic_name, address, phone")
         .eq("id", 1)
         .single();

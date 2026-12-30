@@ -1,21 +1,7 @@
--- ================================================================
--- Migration 026: Clinic & Shop Settings (single-row config table)
--- ================================================================
--- Mirrors the security pattern of 014_payment_methods.sql:
---   • RLS enabled, service_role only
---   • Explicit GRANTs to service_role
---   • updated_at trigger
--- ================================================================
-
 BEGIN;
 
--- ================================================================
--- clinic_settings table
--- ================================================================
-CREATE TABLE IF NOT EXISTS public.clinic_settings (
+CREATE TABLE IF NOT EXISTS public.site_settings (
   id                        integer   PRIMARY KEY DEFAULT 1 CHECK (id = 1),
-
-  /* ── Clinic Info ─────────────────────────────────────────── */
   clinic_name               text      NOT NULL DEFAULT 'Dr. Bishnu Acharya Medical Practice',
   doctor_name               text      NOT NULL DEFAULT 'Dr. Bishnu Acharya',
   specialty                 text      NOT NULL DEFAULT 'Ayurvedic General Physician & Family Care',
@@ -31,8 +17,6 @@ CREATE TABLE IF NOT EXISTS public.clinic_settings (
   linkedin_url              text               DEFAULT '',
   youtube_url               text               DEFAULT '',
   tiktok_url                text               DEFAULT '',
-
-  /* ── Shop Settings ───────────────────────────────────────── */
   shop_name                 text      NOT NULL DEFAULT 'Laxmi Narayan Ayurveda Pharma',
   shop_notice_enabled       boolean   NOT NULL DEFAULT false,
   shop_notice_message       text               DEFAULT '',
@@ -42,13 +26,11 @@ CREATE TABLE IF NOT EXISTS public.clinic_settings (
   delivery_fee_note         text      NOT NULL DEFAULT 'Admin will verify your order and notify you of the delivery fee.',
   min_delivery_order_amount numeric(10,2) NOT NULL DEFAULT 0,
   low_stock_threshold       integer   NOT NULL DEFAULT 5 CHECK (low_stock_threshold >= 0),
-
   created_at                timestamptz DEFAULT now(),
   updated_at                timestamptz DEFAULT now()
 );
 
--- ── updated_at trigger ────────────────────────────────────────────
-CREATE OR REPLACE FUNCTION public.update_clinic_settings_updated_at()
+CREATE OR REPLACE FUNCTION public.update_site_settings_updated_at()
 RETURNS TRIGGER AS $$
 BEGIN
   NEW.updated_at = now();
@@ -56,38 +38,30 @@ BEGIN
 END;
 $$ LANGUAGE plpgsql;
 
-DROP TRIGGER IF EXISTS set_clinic_settings_updated_at ON public.clinic_settings;
-
-CREATE TRIGGER set_clinic_settings_updated_at
-  BEFORE UPDATE ON public.clinic_settings
+DROP TRIGGER IF EXISTS set_site_settings_updated_at ON public.site_settings;
+CREATE TRIGGER set_site_settings_updated_at
+  BEFORE UPDATE ON public.site_settings
   FOR EACH ROW
-  EXECUTE FUNCTION public.update_clinic_settings_updated_at();
+  EXECUTE FUNCTION public.update_site_settings_updated_at();
 
--- ── RLS: service_role only ────────────────────────────────────────
-ALTER TABLE public.clinic_settings ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.site_settings ENABLE ROW LEVEL SECURITY;
 
-DROP POLICY IF EXISTS "service_role_manage_clinic_settings" ON public.clinic_settings;
+DROP POLICY IF EXISTS "service_role_manage_site_settings" ON public.site_settings;
+CREATE POLICY "service_role_manage_site_settings"
+  ON public.site_settings FOR ALL TO service_role
+  USING (true) WITH CHECK (true);
 
-CREATE POLICY "service_role_manage_clinic_settings"
-  ON public.clinic_settings
-  FOR ALL
-  TO service_role
-  USING (true)
-  WITH CHECK (true);
+GRANT SELECT, INSERT, UPDATE, DELETE ON public.site_settings TO service_role;
+REVOKE SELECT, INSERT, UPDATE, DELETE ON public.site_settings FROM anon;
+REVOKE SELECT, INSERT, UPDATE, DELETE ON public.site_settings FROM authenticated;
 
-GRANT SELECT, INSERT, UPDATE, DELETE ON public.clinic_settings TO service_role;
+INSERT INTO public.site_settings (id) VALUES (1) ON CONFLICT (id) DO NOTHING;
 
-REVOKE SELECT, INSERT, UPDATE, DELETE ON public.clinic_settings FROM anon;
-REVOKE SELECT, INSERT, UPDATE, DELETE ON public.clinic_settings FROM authenticated;
+-- Image URL columns (added separately so this is safe to run on an already-created table)
+ALTER TABLE public.site_settings ADD COLUMN IF NOT EXISTS hero_image_url  text DEFAULT '';
+ALTER TABLE public.site_settings ADD COLUMN IF NOT EXISTS about_image_url text DEFAULT '';
 
--- ── Seed the single config row ────────────────────────────────────
-INSERT INTO public.clinic_settings (id)
-VALUES (1)
-ON CONFLICT (id) DO NOTHING;
-
--- ================================================================
--- Update sync_stock_status() to read low_stock_threshold dynamically
--- ================================================================
+-- Update sync_stock_status() to read from site_settings
 CREATE OR REPLACE FUNCTION public.sync_stock_status()
 RETURNS TRIGGER
 LANGUAGE plpgsql
@@ -96,15 +70,13 @@ AS $$
 DECLARE
   v_threshold integer := 5;
 BEGIN
-  -- Preserve hidden status unconditionally.
   IF NEW.stock_status = 'hidden' THEN
     RETURN NEW;
   END IF;
 
-  -- Read dynamic threshold from settings (falls back to 5 if no row or NULL).
   SELECT COALESCE(low_stock_threshold, 5)
   INTO   v_threshold
-  FROM   public.clinic_settings
+  FROM   public.site_settings
   WHERE  id = 1
   LIMIT  1;
 
@@ -112,7 +84,6 @@ BEGIN
     v_threshold := 5;
   END IF;
 
-  -- Auto-derive status from quantity.
   NEW.stock_status := CASE
     WHEN NEW.stock_quantity <= 0            THEN 'out_of_stock'::public.stock_status
     WHEN NEW.stock_quantity <= v_threshold  THEN 'low_stock'::public.stock_status
@@ -123,12 +94,7 @@ BEGIN
 END;
 $$;
 
--- ================================================================
--- Update checkout_and_reserve() to honour shop settings:
---   • shop_orders_paused  → reject early with shop_closed_message
---   • default_delivery_fee → set v_delivery_fee (NULL→0)
---   • min_delivery_order_amount → enforce for delivery if > 0
--- ================================================================
+-- Update checkout_and_reserve() to read from site_settings
 CREATE OR REPLACE FUNCTION public.checkout_and_reserve(
   p_customer_name       text,
   p_customer_phone      text,
@@ -169,14 +135,11 @@ DECLARE
   v_payment_pref      text;
   v_valid_item_count  int;
 BEGIN
-  -- ── Phase 0: Advisory lock (transaction-level; released on commit) ──
   PERFORM pg_advisory_xact_lock(hashtext(p_idempotency_key));
 
-  -- ── Load clinic settings (best-effort; fallback to defaults if absent) ──
-  SELECT * INTO v_settings FROM public.clinic_settings WHERE id = 1;
+  SELECT * INTO v_settings FROM public.site_settings WHERE id = 1;
   v_has_settings := FOUND;
 
-  -- ── Shop pause gate ──────────────────────────────────────────────────
   IF v_has_settings AND v_settings.shop_orders_paused THEN
     RETURN jsonb_build_object(
       'success', false,
@@ -187,15 +150,8 @@ BEGIN
     );
   END IF;
 
-  -- ── Phase 1: Idempotency check ──────────────────────────────────────
-  SELECT id,
-         order_number,
-         receipt_token,
-         order_status,
-         has_consultation_items,
-         subtotal,
-         total,
-         idempotency_hash
+  SELECT id, order_number, receipt_token, order_status,
+         has_consultation_items, subtotal, total, idempotency_hash
   INTO   v_existing
   FROM   public.orders
   WHERE  idempotency_key = p_idempotency_key;
@@ -220,7 +176,6 @@ BEGIN
     );
   END IF;
 
-  -- ── Phase 2: Basic input validation ─────────────────────────────────
   IF p_items IS NULL OR jsonb_array_length(p_items) = 0 THEN
     RETURN jsonb_build_object('success', false, 'error', 'Cart is empty.');
   END IF;
@@ -229,7 +184,6 @@ BEGIN
     RETURN jsonb_build_object('success', false, 'error', 'Invalid fulfillment method.');
   END IF;
 
-  -- ── Phase 2b: Strict item validation ────────────────────────────────
   SELECT COUNT(*)
   INTO   v_valid_item_count
   FROM   jsonb_array_elements(p_items) AS elem
@@ -242,11 +196,10 @@ BEGIN
       'error', 'Invalid cart: one or more items have a missing product ID or invalid quantity. Please refresh and try again.');
   END IF;
 
-  -- ── Phase 3 & 4: Lock products, validate, check fulfillment ─────────
   FOR v_agg IN
     SELECT
-      (elem->>'product_id')::uuid      AS product_id,
-      SUM((elem->>'quantity')::int)    AS total_qty
+      (elem->>'product_id')::uuid   AS product_id,
+      SUM((elem->>'quantity')::int) AS total_qty
     FROM   jsonb_array_elements(p_items) AS elem
     WHERE  (elem->>'product_id') IS NOT NULL
       AND  (elem->>'quantity')::int > 0
@@ -294,7 +247,6 @@ BEGIN
         'error', format('"%s" is not available for pickup. Please choose delivery.', v_product.name));
     END IF;
 
-    -- ── Phase 5: Accumulate totals ─────────────────────────────────
     v_unit_price := CASE
       WHEN v_product.sale_price IS NOT NULL
         AND v_product.sale_price > 0
@@ -310,10 +262,8 @@ BEGIN
     END IF;
   END LOOP;
 
-  -- ── Phase 5b: Apply delivery fee and minimum order from settings ─────
   IF p_fulfillment_method = 'delivery' THEN
     IF v_has_settings THEN
-      -- Minimum delivery order check (only when > 0)
       IF v_settings.min_delivery_order_amount > 0
          AND v_subtotal < v_settings.min_delivery_order_amount THEN
         RETURN jsonb_build_object(
@@ -325,16 +275,13 @@ BEGIN
           )
         );
       END IF;
-      -- Default delivery fee (NULL in settings → 0 on the order; admin updates later)
       v_delivery_fee := COALESCE(v_settings.default_delivery_fee, 0);
     END IF;
-    -- Without settings row: v_delivery_fee stays 0 (admin confirms later)
   END IF;
 
   v_total        := v_subtotal + v_delivery_fee;
   v_order_status := CASE WHEN v_has_consultation THEN 'needs_review' ELSE 'pending' END;
 
-  -- ── Phase 6: Generate unique order number (up to 10 attempts) ───────
   LOOP
     v_order_number :=
       'ORD-' || to_char(now(), 'YYMMDD') || '-' ||
@@ -350,10 +297,8 @@ BEGIN
     END IF;
   END LOOP;
 
-  -- ── Phase 7: Generate receipt token ─────────────────────────────────
   v_receipt_token := encode(gen_random_bytes(20), 'hex');
 
-  -- ── Phase 8: Payment methods snapshot ───────────────────────────────
   SELECT COALESCE(
     jsonb_agg(
       jsonb_build_object(
@@ -382,7 +327,6 @@ BEGIN
     ELSE 'pay_later'
   END;
 
-  -- ── Phase 9: INSERT order ────────────────────────────────────────────
   INSERT INTO public.orders (
     order_number,
     customer_name,       customer_phone,     customer_email,
@@ -421,7 +365,6 @@ BEGIN
   )
   RETURNING id INTO v_order_id;
 
-  -- ── Phase 10: INSERT order_items ─────────────────────────────────────
   FOR v_item_row IN
     SELECT
       (elem->>'product_id')::uuid  AS product_id,
@@ -466,7 +409,6 @@ BEGIN
     );
   END LOOP;
 
-  -- ── Phase 11: Deduct stock (trigger auto-syncs stock_status) ─────────
   FOR v_agg IN
     SELECT
       (elem->>'product_id')::uuid   AS product_id,
@@ -481,12 +423,10 @@ BEGIN
     WHERE  id = v_agg.product_id;
   END LOOP;
 
-  -- ── Phase 12: Mark reservation ────────────────────────────────────────
   UPDATE public.orders
   SET    stock_reserved = true
   WHERE  id = v_order_id;
 
-  -- ── Phase 14: Return success ──────────────────────────────────────────
   RETURN jsonb_build_object(
     'success',                true,
     'order_id',               v_order_id,

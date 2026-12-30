@@ -86,7 +86,8 @@ export default function ShopPage() {
       {/* Hero */}
       <PageHero
         title="Medicine Shop"
-        subtitle={settings.shop_name ? settings.shop_name : "Browse our range of quality medicines and health products"}
+        brandLine={settings.shop_name || undefined}
+        subtitle="Browse our range of quality medicines and health products"
         breadcrumb={{ label: "Back to Home", href: "/" }}
         backgroundImage={SHOP_HERO_IMAGE}
       />

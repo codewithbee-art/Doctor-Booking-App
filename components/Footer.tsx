@@ -1,9 +1,11 @@
+"use client";
+
 import Link from "next/link";
-import { getServerSettings } from "@/lib/serverSettings";
+import { usePublicSettings } from "@/lib/usePublicSettings";
 import { deriveHrefs } from "@/lib/publicSettings";
 
-export default async function Footer() {
-  const s = await getServerSettings();
+export default function Footer() {
+  const { settings: s } = usePublicSettings();
   const { phoneHref, emailHref, whatsappHref } = deriveHrefs(s);
 
   return (

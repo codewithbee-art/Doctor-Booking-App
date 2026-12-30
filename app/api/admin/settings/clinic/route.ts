@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
+import { revalidatePath } from "next/cache";
 import { verifyAdmin } from "@/lib/adminAuth";
 import { supabaseAdmin } from "@/lib/supabaseAdmin";
 
@@ -9,20 +10,22 @@ export async function GET(request: NextRequest) {
   if (auth instanceof NextResponse) return auth;
 
   const { data, error } = await supabaseAdmin
-    .from("clinic_settings")
+    .from("site_settings")
     .select(
       "clinic_name, doctor_name, specialty, address, phone, whatsapp_number, email, " +
       "hours_days, hours_time, emergency_note, " +
-      "facebook_url, instagram_url, linkedin_url, youtube_url, tiktok_url"
+      "facebook_url, instagram_url, linkedin_url, youtube_url, tiktok_url, " +
+      "hero_image_url, about_image_url"
     )
     .eq("id", 1)
-    .single();
+    .maybeSingle();
 
   if (error) {
+    console.error("[settings/clinic GET]", error);
     return NextResponse.json({ error: "Failed to fetch clinic settings." }, { status: 500 });
   }
 
-  return NextResponse.json({ settings: data });
+  return NextResponse.json({ settings: data ?? {} });
 }
 
 export async function PATCH(request: NextRequest) {
@@ -41,6 +44,7 @@ export async function PATCH(request: NextRequest) {
     "phone", "whatsapp_number", "email",
     "hours_days", "hours_time", "emergency_note",
     "facebook_url", "instagram_url", "linkedin_url", "youtube_url", "tiktok_url",
+    "hero_image_url", "about_image_url",
   ];
 
   const updates: Record<string, string> = {};
@@ -67,19 +71,22 @@ export async function PATCH(request: NextRequest) {
   }
 
   const { data, error } = await supabaseAdmin
-    .from("clinic_settings")
+    .from("site_settings")
     .update(updates)
     .eq("id", 1)
     .select(
       "clinic_name, doctor_name, specialty, address, phone, whatsapp_number, email, " +
       "hours_days, hours_time, emergency_note, " +
-      "facebook_url, instagram_url, linkedin_url, youtube_url, tiktok_url"
+      "facebook_url, instagram_url, linkedin_url, youtube_url, tiktok_url, " +
+      "hero_image_url, about_image_url"
     )
-    .single();
+    .maybeSingle();
 
   if (error) {
+    console.error("[settings/clinic PATCH]", error);
     return NextResponse.json({ error: "Failed to update clinic settings." }, { status: 500 });
   }
 
+  revalidatePath("/", "layout");
   return NextResponse.json({ success: true, settings: data });
 }

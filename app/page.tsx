@@ -150,12 +150,13 @@ export default async function HomePage() {
                 {/* Subtle glow behind card */}
                 <div className="absolute -inset-4 rounded-3xl bg-sky-100/40 blur-xl" aria-hidden="true" />
                 <Image
-                  src="/Images/HeroImage.jpeg"
+                  src={settings.hero_image_url || "/Images/HeroImage.jpeg"}
                   alt="Dr. Bishnu Acharya"
                   width={380}
                   height={475}
                   className="relative rounded-2xl object-cover shadow-lg"
                   priority
+                  unoptimized={!!settings.hero_image_url}
                 />
                 <div className="absolute -right-2 top-4 rounded-full bg-accent px-4 py-2 font-body text-sm font-semibold text-white shadow-md">
                   5+ Years Experience
@@ -237,11 +238,12 @@ export default async function HomePage() {
           <div className="grid grid-cols-1 gap-12 md:grid-cols-2">
             <div className="flex items-center justify-center">
               <Image
-                src="/Images/AboutImage.jpeg"
+                src={settings.about_image_url || "/Images/AboutImage.jpeg"}
                 alt="Dr. Bishnu Acharya consulting with a patient"
                 width={600}
                 height={600}
                 className="h-80 w-full rounded-lg object-cover shadow-md md:h-[35rem]"
+                unoptimized={!!settings.about_image_url}
               />
             </div>
             <div className="space-y-5">

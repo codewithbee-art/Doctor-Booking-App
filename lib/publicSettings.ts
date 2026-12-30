@@ -33,6 +33,9 @@ export interface PublicSettings {
   delivery_fee_note: string;
   min_delivery_order_amount: number;
   low_stock_threshold: number;
+  /* Homepage Photos */
+  hero_image_url: string;
+  about_image_url: string;
 }
 
 export const DEFAULT_SETTINGS: PublicSettings = {
@@ -62,6 +65,8 @@ export const DEFAULT_SETTINGS: PublicSettings = {
     "Admin will verify your order and notify you of the delivery fee.",
   min_delivery_order_amount: 0,
   low_stock_threshold: 5,
+  hero_image_url: "",
+  about_image_url: "",
 };
 
 /** Derive runtime-computed hrefs from raw settings fields. */

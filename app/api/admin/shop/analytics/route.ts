@@ -76,12 +76,12 @@ export async function GET(request: NextRequest) {
       return NextResponse.json({ success: false, error: "Failed to fetch products." }, { status: 500 });
     }
 
-    // Read low_stock_threshold from clinic_settings (default 5).
+    // Read low_stock_threshold from site_settings (default 5).
     const { data: settingsRow } = await supabaseAdmin
-      .from("clinic_settings")
+      .from("site_settings")
       .select("low_stock_threshold")
       .eq("id", 1)
-      .single();
+      .maybeSingle();
     const lowStockThreshold = settingsRow?.low_stock_threshold ?? 5;
 
     const allProducts = products ?? [];

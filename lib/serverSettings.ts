@@ -3,6 +3,7 @@
 /*  this in a "use client" component).                                 */
 /* ------------------------------------------------------------------ */
 
+import "server-only";
 import { supabaseAdmin } from "./supabaseAdmin";
 import { DEFAULT_SETTINGS, PublicSettings } from "./publicSettings";
 
@@ -10,10 +11,10 @@ import { DEFAULT_SETTINGS, PublicSettings } from "./publicSettings";
 export async function getServerSettings(): Promise<PublicSettings> {
   try {
     const { data, error } = await supabaseAdmin
-      .from("clinic_settings")
+      .from("site_settings")
       .select("*")
       .eq("id", 1)
-      .single();
+      .maybeSingle();
 
     if (error || !data) return DEFAULT_SETTINGS;
 
@@ -51,6 +52,8 @@ export async function getServerSettings(): Promise<PublicSettings> {
         ? Number(data.min_delivery_order_amount)
         : 0,
       low_stock_threshold: data.low_stock_threshold ?? 5,
+      hero_image_url: data.hero_image_url ?? "",
+      about_image_url: data.about_image_url ?? "",
     };
   } catch {
     return DEFAULT_SETTINGS;

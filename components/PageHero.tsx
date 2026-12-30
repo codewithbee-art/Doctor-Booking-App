@@ -3,6 +3,8 @@ import Link from "next/link";
 
 interface PageHeroProps {
   title: string;
+  /** Optional prominent brand name rendered between title and subtitle. */
+  brandLine?: string;
   subtitle?: string;
   breadcrumb?: { label: string; href: string };
   badge?: string;
@@ -11,6 +13,7 @@ interface PageHeroProps {
 
 export default function PageHero({
   title,
+  brandLine,
   subtitle,
   breadcrumb,
   badge,
@@ -51,6 +54,11 @@ export default function PageHero({
         <h1 className="mb-4 font-heading text-3xl font-bold text-white md:text-4xl lg:text-5xl">
           {title}
         </h1>
+        {brandLine && (
+          <p className="mb-3 font-heading text-xl font-semibold text-amber-200 md:text-2xl">
+            {brandLine}
+          </p>
+        )}
         {subtitle && (
           <p className="mx-auto max-w-2xl font-body text-base text-white/90 leading-relaxed md:text-lg">
             {subtitle}

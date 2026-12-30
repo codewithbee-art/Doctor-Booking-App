@@ -1,6 +1,7 @@
 "use client";
 
-import { useState, useEffect, useCallback } from "react";
+import { useState, useEffect, useCallback, useRef } from "react";
+import Image from "next/image";
 import { adminFetch } from "@/lib/adminFetch";
 
 interface ClinicSettings {
@@ -19,6 +20,8 @@ interface ClinicSettings {
   linkedin_url: string;
   youtube_url: string;
   tiktok_url: string;
+  hero_image_url: string;
+  about_image_url: string;
 }
 
 const EMPTY: ClinicSettings = {
@@ -37,6 +40,8 @@ const EMPTY: ClinicSettings = {
   linkedin_url: "",
   youtube_url: "",
   tiktok_url: "",
+  hero_image_url: "",
+  about_image_url: "",
 };
 
 /** Helper: a labelled input with a helper caption below. */
@@ -75,6 +80,97 @@ function Field({
   );
 }
 
+/** Image upload + preview field for hero / about photos. */
+function ImageField({
+  label,
+  hint,
+  fieldKey,
+  value,
+  onUploaded,
+  onReset,
+}: {
+  label: string;
+  hint: string;
+  fieldKey: keyof ClinicSettings;
+  value: string;
+  onUploaded: (k: keyof ClinicSettings, url: string) => void;
+  onReset: (k: keyof ClinicSettings) => void;
+}) {
+  const inputRef = useRef<HTMLInputElement>(null);
+  const [uploading, setUploading] = useState(false);
+  const [uploadError, setUploadError] = useState<string | null>(null);
+
+  async function handleFile(e: React.ChangeEvent<HTMLInputElement>) {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    setUploading(true);
+    setUploadError(null);
+    try {
+      const fd = new FormData();
+      fd.append("file", file);
+      const res = await adminFetch("/api/admin/settings/upload-image", { method: "POST", body: fd });
+      const json = await res.json();
+      if (!res.ok || !json.success) throw new Error(json.error ?? "Upload failed.");
+      onUploaded(fieldKey, json.url as string);
+    } catch (err) {
+      setUploadError(err instanceof Error ? err.message : "Upload failed.");
+    } finally {
+      setUploading(false);
+      if (inputRef.current) inputRef.current.value = "";
+    }
+  }
+
+  return (
+    <div className="space-y-2">
+      <p className="block text-sm font-medium text-slate-700">{label}</p>
+      {value ? (
+        <div className="relative inline-block overflow-hidden rounded-lg border border-slate-200 shadow-sm">
+          <Image
+            src={value}
+            alt={label}
+            width={160}
+            height={120}
+            className="h-28 w-40 object-cover"
+            unoptimized
+          />
+        </div>
+      ) : (
+        <div className="flex h-28 w-40 items-center justify-center rounded-lg border border-dashed border-slate-300 bg-slate-50 text-xs text-slate-400">
+          Using default photo
+        </div>
+      )}
+      <div className="flex flex-wrap items-center gap-2">
+        <button
+          type="button"
+          disabled={uploading}
+          onClick={() => inputRef.current?.click()}
+          className="rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700 shadow-sm transition-colors hover:bg-slate-50 disabled:opacity-60"
+        >
+          {uploading ? "Uploading…" : "Upload Image"}
+        </button>
+        {value && (
+          <button
+            type="button"
+            onClick={() => onReset(fieldKey)}
+            className="rounded-lg border border-red-200 bg-red-50 px-3 py-1.5 text-xs font-semibold text-red-600 transition-colors hover:bg-red-100"
+          >
+            Reset to Default
+          </button>
+        )}
+        <input
+          ref={inputRef}
+          type="file"
+          accept="image/jpeg,image/png,image/webp"
+          className="hidden"
+          onChange={handleFile}
+        />
+      </div>
+      {uploadError && <p className="text-xs text-red-600">{uploadError}</p>}
+      <p className="text-xs text-slate-400">{hint}</p>
+    </div>
+  );
+}
+
 export default function ClinicInfoSettings() {
   const [form, setForm] = useState<ClinicSettings>(EMPTY);
   const [loading, setLoading] = useState(true);
@@ -101,6 +197,14 @@ export default function ClinicInfoSettings() {
 
   function set(key: keyof ClinicSettings, value: string) {
     setForm((prev) => ({ ...prev, [key]: value }));
+  }
+
+  function setImage(key: keyof ClinicSettings, url: string) {
+    setForm((prev) => ({ ...prev, [key]: url }));
+  }
+
+  function resetImage(key: keyof ClinicSettings) {
+    setForm((prev) => ({ ...prev, [key]: "" }));
   }
 
   async function handleSave(e: React.FormEvent) {
@@ -255,6 +359,34 @@ export default function ClinicInfoSettings() {
           value={form.tiktok_url} onChange={set}
           placeholder="https://tiktok.com/@yourhandle"
           hint="Shown in: Footer — blank to hide"
+        />
+      </section>
+
+      {/* ── Homepage Photos ──────────────────────────────────── */}
+      <section className="space-y-5">
+        <div>
+          <h3 className="text-sm font-semibold text-slate-700 uppercase tracking-wide">Homepage Photos</h3>
+          <p className="mt-1 text-xs text-slate-400">
+            Upload an image to override the default photo. Click <strong>Reset to Default</strong> to go back to the built-in image.
+            After uploading, click <strong>Save Clinic Info</strong> to persist the new URL.
+          </p>
+        </div>
+
+        <ImageField
+          label="Hero Doctor Photo"
+          hint="Shown in: Homepage Hero section (right side)"
+          fieldKey="hero_image_url"
+          value={form.hero_image_url}
+          onUploaded={setImage}
+          onReset={resetImage}
+        />
+        <ImageField
+          label="About Section Photo"
+          hint="Shown in: Homepage About / Doctor Profile section"
+          fieldKey="about_image_url"
+          value={form.about_image_url}
+          onUploaded={setImage}
+          onReset={resetImage}
         />
       </section>
 
