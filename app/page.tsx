@@ -7,6 +7,8 @@ import ShopPreview from "@/components/ShopPreview";
 import HeroParticles from "@/components/HeroParticles";
 import DoctorNameAnimation from "@/components/DoctorNameAnimation";
 import { buildMetadata } from "@/lib/seo";
+import { getServerSettings } from "@/lib/serverSettings";
+import { deriveHrefs } from "@/lib/publicSettings";
 
 export const dynamic = "force-dynamic";
 
@@ -62,7 +64,9 @@ const services = [
   },
 ];
 
-export default function HomePage() {
+export default async function HomePage() {
+  const settings = await getServerSettings();
+  const { phoneHref } = deriveHrefs(settings);
   return (
     <>
       {/* Hero Section */}
@@ -146,12 +150,13 @@ export default function HomePage() {
                 {/* Subtle glow behind card */}
                 <div className="absolute -inset-4 rounded-3xl bg-sky-100/40 blur-xl" aria-hidden="true" />
                 <Image
-                  src="/Images/HeroImage.jpeg"
+                  src={settings.hero_image_url || "/Images/HeroImage.jpeg"}
                   alt="Dr. Bishnu Acharya"
                   width={380}
                   height={475}
                   className="relative rounded-2xl object-cover shadow-lg"
                   priority
+                  unoptimized={!!settings.hero_image_url}
                 />
                 <div className="absolute -right-2 top-4 rounded-full bg-accent px-4 py-2 font-body text-sm font-semibold text-white shadow-md">
                   5+ Years Experience
@@ -233,11 +238,12 @@ export default function HomePage() {
           <div className="grid grid-cols-1 gap-12 md:grid-cols-2">
             <div className="flex items-center justify-center">
               <Image
-                src="/Images/AboutImage.jpeg"
+                src={settings.about_image_url || "/Images/AboutImage.jpeg"}
                 alt="Dr. Bishnu Acharya consulting with a patient"
                 width={600}
                 height={600}
                 className="h-80 w-full rounded-lg object-cover shadow-md md:h-[35rem]"
+                unoptimized={!!settings.about_image_url}
               />
             </div>
             <div className="space-y-5">
@@ -612,10 +618,14 @@ export default function HomePage() {
             Ready to Book Your Appointment?
           </h2>
           <p className="mb-2 font-body text-lg text-white/80">
-            Available Sunday to Saturday, 9 AM &ndash; 5 PM
+            Available {settings.hours_days}, {settings.hours_time}
           </p>
           <p className="mb-8 font-body text-base text-white/60">
-            Call us at +977-9868617515 or book online
+            {settings.phone ? (
+              <>Call us at <a href={phoneHref} className="underline underline-offset-2">{settings.phone}</a> or book online</>
+            ) : (
+              "Book your appointment online"
+            )}
           </p>
           <Link
             href="/booking"

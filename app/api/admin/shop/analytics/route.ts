@@ -76,8 +76,16 @@ export async function GET(request: NextRequest) {
       return NextResponse.json({ success: false, error: "Failed to fetch products." }, { status: 500 });
     }
 
+    // Read low_stock_threshold from site_settings (default 5).
+    const { data: settingsRow } = await supabaseAdmin
+      .from("site_settings")
+      .select("low_stock_threshold")
+      .eq("id", 1)
+      .maybeSingle();
+    const lowStockThreshold = settingsRow?.low_stock_threshold ?? 5;
+
     const allProducts = products ?? [];
-    const lowStockProducts = allProducts.filter((p) => p.stock_quantity > 0 && p.stock_quantity <= 5);
+    const lowStockProducts = allProducts.filter((p) => p.stock_quantity > 0 && p.stock_quantity <= lowStockThreshold);
     const outOfStockProducts = allProducts.filter((p) => p.stock_quantity <= 0 || p.stock_status === "out_of_stock");
 
     // --- Order items for best-selling / slow-moving ---

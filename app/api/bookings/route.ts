@@ -411,6 +411,19 @@ export async function POST(request: NextRequest) {
       );
     }
 
+    // ---- Fetch clinic settings for email branding ----
+    let bookingBrand: { name: string; address?: string; phone?: string } | undefined;
+    try {
+      const { data: sRow } = await supabaseAdmin
+        .from("site_settings")
+        .select("clinic_name, address, phone")
+        .eq("id", 1)
+        .single();
+      if (sRow) {
+        bookingBrand = { name: sRow.clinic_name || "Dr. Bishnu Acharya Medical Practice", address: sRow.address, phone: sRow.phone };
+      }
+    } catch { /* use default brand */ }
+
     // ---- Send emails (never blocks response) ----
     let emailSent = false;
     let adminEmailSent = false;
@@ -431,7 +444,7 @@ export async function POST(request: NextRequest) {
         paymentPreference: isCounselling ? (payment_preference || null) : null,
         paymentMethodsSnapshot: paymentMethodsSnapshot.length > 0 ? paymentMethodsSnapshot : null,
         createdAt: new Date().toISOString(),
-      });
+      }, bookingBrand);
       emailSent = emailResult.customerEmailSent;
       adminEmailSent = emailResult.adminEmailSent;
     } catch (err) {

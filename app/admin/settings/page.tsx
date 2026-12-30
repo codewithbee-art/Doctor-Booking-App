@@ -7,6 +7,8 @@ import AdminAccessDenied from "@/components/AdminAccessDenied";
 import AdminInactive from "@/components/AdminInactive";
 import AdminPageHeader from "@/components/AdminPageHeader";
 import PaymentMethodsSettings from "@/components/PaymentMethodsSettings";
+import ClinicInfoSettings from "@/components/ClinicInfoSettings";
+import ShopSettings from "@/components/ShopSettings";
 import type { PermissionKey } from "@/lib/permissions";
 
 const TABS: { key: string; label: string; description: string; permission: PermissionKey }[] = [
@@ -104,8 +106,12 @@ export default function AdminSettingsPage() {
             </p>
 
             {/* Tab content */}
-            {activeTab === "payment" ? (
+            {activeTab === "clinic" ? (
+              <ClinicInfoSettings />
+            ) : activeTab === "payment" ? (
               <PaymentMethodsSettings />
+            ) : activeTab === "shop" ? (
+              <ShopSettings />
             ) : (
               <div className="rounded-lg border-2 border-dashed border-slate-200 bg-slate-50 p-8 text-center">
                 <svg className="mx-auto h-10 w-10 text-slate-300" fill="none" stroke="currentColor" strokeWidth={1.5} viewBox="0 0 24 24">

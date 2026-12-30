@@ -1,6 +1,8 @@
 import Link from "next/link";
 import type { Metadata } from "next";
 import { buildMetadata } from "@/lib/seo";
+import { getServerSettings } from "@/lib/serverSettings";
+import { deriveHrefs } from "@/lib/publicSettings";
 
 export const metadata: Metadata = buildMetadata({
   title: "Private & Confidential Counselling",
@@ -48,7 +50,9 @@ const features = [
   },
 ];
 
-export default function PrivateCounsellingPage() {
+export default async function PrivateCounsellingPage() {
+  const settings = await getServerSettings();
+  const { phoneHref } = deriveHrefs(settings);
   return (
     <main className="min-h-screen bg-white">
       {/* Hero */}
@@ -79,7 +83,7 @@ export default function PrivateCounsellingPage() {
               Book Private Counselling
             </Link>
             <a
-              href="tel:+977-9868617515"
+              href={phoneHref}
               className="inline-flex items-center gap-2 rounded-lg border-2 border-primary px-8 py-3.5 font-body text-base font-semibold text-primary hover:bg-primary hover:text-white transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
             >
               <svg className="h-5 w-5" fill="none" stroke="currentColor" strokeWidth={2} viewBox="0 0 24 24" aria-hidden="true">

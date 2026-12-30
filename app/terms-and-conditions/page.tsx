@@ -1,4 +1,5 @@
 import { Metadata } from "next";
+import { getServerSettings } from "@/lib/serverSettings";
 
 export const metadata: Metadata = {
   title: "Terms and Conditions | Laxmi Narayan Ayurveda Pharma",
@@ -12,14 +13,14 @@ export const metadata: Metadata = {
   ],
 };
 
-const clinicInfo = {
-  name: "Laxmi Narayan Ayurveda Pharma",
-  email: "dr.bishnuacharya.np@gmail.com",
-  phone: "+977-9868617515",
-  address: "New Baneshwor, Kathmandu",
-};
-
-export default function TermsAndConditionsPage() {
+export default async function TermsAndConditionsPage() {
+  const s = await getServerSettings();
+  const clinicInfo = {
+    name:    s.shop_name    || "Laxmi Narayan Ayurveda Pharma",
+    email:   s.email        || "dr.bishnuacharya.np@gmail.com",
+    phone:   s.phone        || "+977-9868617515",
+    address: s.address      || "New Baneshwor, Kathmandu",
+  };
   return (
     <main className="min-h-screen bg-white">
       <section className="bg-bg-light px-4 py-16 md:py-20">

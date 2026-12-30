@@ -320,6 +320,20 @@ function detectIntent(input: string): Intent {
   return "unknown";
 }
 
+/* ---- Optional settings for dynamic clinic info in responses ---- */
+
+export interface ChatbotSettings {
+  clinic_name?: string;
+  doctor_name?: string;
+  address?: string;
+  hours_days?: string;
+  hours_time?: string;
+  phone?: string;
+  phoneHref?: string;
+  emailHref?: string;
+  whatsappHref?: string;
+}
+
 /* ---- Public response functions ---- */
 
 export function getWelcomeMessage(): BotResponse {
@@ -329,20 +343,42 @@ export function getWelcomeMessage(): BotResponse {
   };
 }
 
-export function getBotResponse(input: string): BotResponse {
+export function getBotResponse(input: string, s?: ChatbotSettings): BotResponse {
   const intent = detectIntent(input);
+
+  // Dynamic values — fall back to CLINIC_INFO when settings aren't loaded yet
+  const doctor    = s?.doctor_name ?? CLINIC_INFO.doctor;
+  const name      = s?.clinic_name ?? CLINIC_INFO.name;
+  const addr      = s?.address     ?? CLINIC_INFO.address;
+  const hoursDays = s?.hours_days  ?? CLINIC_INFO.hoursDays;
+  const hoursTime = s?.hours_time  ?? CLINIC_INFO.hoursTime;
+
+  // Dynamic actions (use settings hrefs when available)
+  const dynCallUs  = s?.phoneHref
+    ? a(`Call ${s.phone ?? CLINIC_INFO.phone}`, "call", s.phoneHref)
+    : ACTIONS.callUs;
+  const dynEmailUs = s?.emailHref
+    ? a("Email the Clinic", "email", s.emailHref)
+    : ACTIONS.emailUs;
+  const dynWhatsapp = s?.whatsappHref
+    ? a("Chat with Clinic on WhatsApp", "whatsapp", s.whatsappHref)
+    : ACTIONS.whatsapp;
+
+  const dynContactActions: QuickAction[] = [dynCallUs, dynEmailUs, ACTIONS.book];
+  const dynUnknownActions: QuickAction[] = [dynWhatsapp, ACTIONS.book, dynCallUs, dynEmailUs];
+  const dynEmergencyActions: QuickAction[] = [ACTIONS.ambulance, ACTIONS.police, dynCallUs];
 
   switch (intent) {
     case "emergency":
       return {
         text: "\u26a0\ufe0f This chat cannot provide emergency medical assistance. Call Ambulance Nepal on 102, contact Nepal Police on 100 when appropriate, or go to the nearest emergency department immediately.",
-        actions: EMERGENCY_ACTIONS,
+        actions: dynEmergencyActions,
       };
 
     case "medical":
       return {
-        text: `I cannot diagnose conditions or recommend treatment or medication. Please book a consultation with ${CLINIC_INFO.doctor} or contact the clinic team directly.`,
-        actions: [ACTIONS.book, ACTIONS.whatsapp, ACTIONS.callUs],
+        text: `I cannot diagnose conditions or recommend treatment or medication. Please book a consultation with ${doctor} or contact the clinic team directly.`,
+        actions: [ACTIONS.book, dynWhatsapp, dynCallUs],
       };
 
     case "greeting":
@@ -354,7 +390,7 @@ export function getBotResponse(input: string): BotResponse {
     case "ayurveda":
       return {
         text: "Ayurveda is a traditional system of healthcare that considers lifestyle, diet, wellbeing, and individual needs. Neo can provide general clinic information, but cannot diagnose conditions or recommend personal treatments or medicines. For individual guidance, please book a consultation with the doctor.",
-        actions: [ACTIONS.book, ACTIONS.consultation, ACTIONS.whatsapp],
+        actions: [ACTIONS.book, ACTIONS.consultation, dynWhatsapp],
       };
 
     case "prakriti":
@@ -390,7 +426,7 @@ export function getBotResponse(input: string): BotResponse {
     case "acknowledgement":
       return {
         text: "Great. I\u2019m here if you need help with appointments, specialists, clinic information, or contacting the clinic team.",
-        actions: [ACTIONS.book, ACTIONS.specialists, ACTIONS.whatsapp],
+        actions: [ACTIONS.book, ACTIONS.specialists, dynWhatsapp],
       };
 
     case "clarification":
@@ -401,7 +437,7 @@ export function getBotResponse(input: string): BotResponse {
 
     case "booking":
       return {
-        text: `You can book an appointment with ${CLINIC_INFO.doctor} online. Click below to go to the booking page and choose your preferred date and time slot.`,
+        text: `You can book an appointment with ${doctor} online. Click below to go to the booking page and choose your preferred date and time slot.`,
         actions: [ACTIONS.book, ACTIONS.specialists, ACTIONS.contact],
       };
 
@@ -413,13 +449,13 @@ export function getBotResponse(input: string): BotResponse {
 
     case "location":
       return {
-        text: `The clinic is located at ${CLINIC_INFO.address}. Call or email the team for detailed directions.`,
-        actions: CONTACT_ACTIONS,
+        text: `The clinic is located at ${addr}. Call or email the team for detailed directions.`,
+        actions: dynContactActions,
       };
 
     case "hours":
       return {
-        text: `The clinic is open ${CLINIC_INFO.hoursDays}, ${CLINIC_INFO.hoursTime}.`,
+        text: `The clinic is open ${hoursDays}, ${hoursTime}.`,
         actions: [ACTIONS.book, ACTIONS.contact],
       };
 
@@ -438,31 +474,31 @@ export function getBotResponse(input: string): BotResponse {
     case "medicineclarify":
       return {
         text: "Are you looking for the medicine shop, or do you need medical advice? I can help you visit the shop or book a consultation.",
-        actions: [ACTIONS.shop, ACTIONS.book, ACTIONS.whatsapp],
+        actions: [ACTIONS.shop, ACTIONS.book, dynWhatsapp],
       };
 
     case "contact":
       return {
-        text: `You can reach the ${CLINIC_INFO.name} team through the following options:`,
-        actions: CONTACT_ACTIONS,
+        text: `You can reach the ${name} team through the following options:`,
+        actions: dynContactActions,
       };
 
     case "human":
       return {
-        text: `You can contact the clinic team using the options below. The team is available ${CLINIC_INFO.hoursDays}, ${CLINIC_INFO.hoursTime}.`,
-        actions: [ACTIONS.whatsapp, ACTIONS.callUs, ACTIONS.emailUs, ACTIONS.book],
+        text: `You can contact the clinic team using the options below. The team is available ${hoursDays}, ${hoursTime}.`,
+        actions: [dynWhatsapp, dynCallUs, dynEmailUs, ACTIONS.book],
       };
 
     case "owner":
       return {
-        text: `To speak with the clinic team or ${CLINIC_INFO.doctor}, please use the contact options below. The team is available ${CLINIC_INFO.hoursDays}, ${CLINIC_INFO.hoursTime}.`,
-        actions: [ACTIONS.whatsapp, ACTIONS.callUs, ACTIONS.emailUs, ACTIONS.book],
+        text: `To speak with the clinic team or ${doctor}, please use the contact options below. The team is available ${hoursDays}, ${hoursTime}.`,
+        actions: [dynWhatsapp, dynCallUs, dynEmailUs, ACTIONS.book],
       };
 
     default:
       return {
         text: "I\u2019m not able to answer that directly. You can continue with the clinic team on WhatsApp, book an appointment, or use the other contact options below.",
-        actions: UNKNOWN_ACTIONS,
+        actions: dynUnknownActions,
       };
   }
 }

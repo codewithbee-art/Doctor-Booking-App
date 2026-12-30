@@ -225,6 +225,17 @@ export async function POST(request: NextRequest) {
           .eq("id", rpcData.order_id)
           .single();
 
+        // Fetch clinic settings for email branding (order emails use shop name).
+        const { data: settingsRow } = await supabaseAdmin
+          .from("site_settings")
+          .select("shop_name, address, phone")
+          .eq("id", 1)
+          .single();
+
+        const orderBrand = settingsRow
+          ? { name: settingsRow.shop_name || "Laxmi Narayan Ayurveda Pharma", address: settingsRow.address, phone: settingsRow.phone }
+          : undefined;
+
         const emailResult = await sendOrderEmails({
           receiptToken:            rpcData.receipt_token,
           orderNumber:             rpcData.order_number,
@@ -257,7 +268,7 @@ export async function POST(request: NextRequest) {
             requires_consultation_snapshot:  oi.requires_consultation_snapshot,
           })),
           createdAt: new Date().toISOString(),
-        });
+        }, orderBrand);
 
         emailSent      = emailResult.customerEmailSent;
         adminEmailSent = emailResult.adminEmailSent;
