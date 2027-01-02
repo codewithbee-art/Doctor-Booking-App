@@ -9,6 +9,8 @@ import AdminPageHeader from "@/components/AdminPageHeader";
 import PaymentMethodsSettings from "@/components/PaymentMethodsSettings";
 import ClinicInfoSettings from "@/components/ClinicInfoSettings";
 import ShopSettings from "@/components/ShopSettings";
+import EmailSettings from "@/components/EmailSettings";
+import AdminNotificationsSettings from "@/components/AdminNotificationsSettings";
 import type { PermissionKey } from "@/lib/permissions";
 
 const TABS: { key: string; label: string; description: string; permission: PermissionKey }[] = [
@@ -110,6 +112,10 @@ export default function AdminSettingsPage() {
               <ClinicInfoSettings />
             ) : activeTab === "payment" ? (
               <PaymentMethodsSettings />
+            ) : activeTab === "email" ? (
+              <EmailSettings />
+            ) : activeTab === "notifications" ? (
+              <AdminNotificationsSettings />
             ) : activeTab === "shop" ? (
               <ShopSettings />
             ) : (

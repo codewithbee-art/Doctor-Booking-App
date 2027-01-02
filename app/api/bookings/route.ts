@@ -411,18 +411,27 @@ export async function POST(request: NextRequest) {
       );
     }
 
-    // ---- Fetch clinic settings for email branding ----
+    // ---- Fetch clinic settings for email branding + notification config ----
     let bookingBrand: { name: string; address?: string; phone?: string } | undefined;
+    let bookingNotif: import("@/lib/email/sendEmails").EmailNotificationSettings | undefined;
     try {
       const { data: sRow } = await supabaseAdmin
         .from("site_settings")
-        .select("clinic_name, address, phone")
+        .select("clinic_name, address, phone, email_sender_name, email_reply_to, notify_patient_booking, admin_alert_emails, notify_admin_booking, notify_admin_late_phone")
         .eq("id", 1)
-        .single();
+        .maybeSingle();
       if (sRow) {
         bookingBrand = { name: sRow.clinic_name || "Dr. Bishnu Acharya Medical Practice", address: sRow.address, phone: sRow.phone };
+        bookingNotif = {
+          email_sender_name:      sRow.email_sender_name      ?? undefined,
+          email_reply_to:         sRow.email_reply_to         ?? undefined,
+          notify_patient_booking: sRow.notify_patient_booking ?? true,
+          admin_alert_emails:     sRow.admin_alert_emails     ?? undefined,
+          notify_admin_booking:   sRow.notify_admin_booking   ?? true,
+          notify_admin_late_phone: sRow.notify_admin_late_phone ?? true,
+        };
       }
-    } catch { /* use default brand */ }
+    } catch { /* use default brand/notif */ }
 
     // ---- Send emails (never blocks response) ----
     let emailSent = false;
@@ -444,7 +453,8 @@ export async function POST(request: NextRequest) {
         paymentPreference: isCounselling ? (payment_preference || null) : null,
         paymentMethodsSnapshot: paymentMethodsSnapshot.length > 0 ? paymentMethodsSnapshot : null,
         createdAt: new Date().toISOString(),
-      }, bookingBrand);
+        isLateModePhone: slotTier === "online_only",
+      }, bookingBrand, bookingNotif);
       emailSent = emailResult.customerEmailSent;
       adminEmailSent = emailResult.adminEmailSent;
     } catch (err) {
