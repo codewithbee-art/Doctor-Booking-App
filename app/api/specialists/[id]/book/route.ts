@@ -275,18 +275,26 @@ export async function POST(request: NextRequest, props: { params: Promise<{ id: 
       );
     }
 
-    // ---- Fetch clinic settings for email branding ----
+    // ---- Fetch clinic settings for email branding + notification config ----
     let specBrand: { name: string; address?: string; phone?: string } | undefined;
+    let specNotif: import("@/lib/email/sendEmails").EmailNotificationSettings | undefined;
     try {
       const { data: sRow } = await supabaseAdmin
         .from("site_settings")
-        .select("clinic_name, address, phone")
+        .select("clinic_name, address, phone, email_sender_name, email_reply_to, notify_patient_specialist, admin_alert_emails, notify_admin_specialist")
         .eq("id", 1)
-        .single();
+        .maybeSingle();
       if (sRow) {
         specBrand = { name: sRow.clinic_name || "Dr. Bishnu Acharya Medical Practice", address: sRow.address, phone: sRow.phone };
+        specNotif = {
+          email_sender_name:         sRow.email_sender_name         ?? undefined,
+          email_reply_to:            sRow.email_reply_to            ?? undefined,
+          notify_patient_specialist: sRow.notify_patient_specialist ?? true,
+          admin_alert_emails:        sRow.admin_alert_emails        ?? undefined,
+          notify_admin_specialist:   sRow.notify_admin_specialist   ?? true,
+        };
       }
-    } catch { /* use default brand */ }
+    } catch { /* use default brand/notif */ }
 
     // ---- Send emails (never blocks response) ----
     let emailSent = false;
@@ -307,7 +315,7 @@ export async function POST(request: NextRequest, props: { params: Promise<{ id: 
         consultationFee: specialist.consultation_fee ?? null,
         paymentMethodsSnapshot: paymentMethodsSnapshot.length > 0 ? paymentMethodsSnapshot : null,
         createdAt: new Date().toISOString(),
-      }, specBrand);
+      }, specBrand, specNotif);
       emailSent = emailResult.customerEmailSent;
       adminEmailSent = emailResult.adminEmailSent;
     } catch (err) {

@@ -17,19 +17,39 @@ export const SITE_URL =
 export const REPLY_TO = process.env.CLINIC_REPLY_TO_EMAIL || undefined;
 
 /**
+ * Build the `from` header.
+ * - If `senderName` is provided, replace just the display name part while
+ *   keeping the verified sending address from EMAIL_FROM.
+ * - Otherwise return EMAIL_FROM as-is.
+ */
+function buildFrom(senderName?: string): string {
+  if (!senderName) return EMAIL_FROM;
+  const match = EMAIL_FROM.match(/<([^>]+)>/);
+  const address = match ? match[1] : EMAIL_FROM;
+  return `${senderName} <${address}>`;
+}
+
+/**
  * Send an email via Resend. Returns true on success, false on failure.
  * Never throws — failures are logged server-side and swallowed.
+ *
+ * @param senderName  Override the display name in the From header.
+ * @param replyTo     Override the Reply-To address (falls back to REPLY_TO env).
  */
 export async function sendEmail({
   to,
   subject,
   html,
   text,
+  senderName,
+  replyTo,
 }: {
-  to: string;
+  to: string | string[];
   subject: string;
   html: string;
   text?: string;
+  senderName?: string;
+  replyTo?: string;
 }): Promise<boolean> {
   const resend = getResendClient();
   if (!resend) {
@@ -37,14 +57,16 @@ export async function sendEmail({
     return false;
   }
 
+  const effectiveReplyTo = replyTo || REPLY_TO;
+
   try {
     const { error } = await resend.emails.send({
-      from: EMAIL_FROM,
+      from: buildFrom(senderName),
       to,
       subject,
       html,
       text,
-      ...(REPLY_TO ? { replyTo: REPLY_TO } : {}),
+      ...(effectiveReplyTo ? { replyTo: effectiveReplyTo } : {}),
     });
 
     if (error) {

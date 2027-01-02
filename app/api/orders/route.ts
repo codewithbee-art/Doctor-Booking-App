@@ -210,31 +210,59 @@ export async function POST(request: NextRequest) {
 
     if (!rpcData.idempotent) {
       try {
-        // Fetch order items for the email body (single lightweight read post-commit).
-        const { data: emailItems } = await supabaseAdmin
-          .from("order_items")
-          .select(
-            "product_name_snapshot, quantity, unit_price, subtotal, requires_consultation_snapshot"
-          )
-          .eq("order_id", rpcData.order_id);
+        // Fetch order items (with product_id for low-stock check), payment snapshot, and settings in parallel.
+        const [emailItemsResult, orderRowResult, settingsResult] = await Promise.all([
+          supabaseAdmin
+            .from("order_items")
+            .select("product_id, product_name_snapshot, quantity, unit_price, subtotal, requires_consultation_snapshot")
+            .eq("order_id", rpcData.order_id),
+          supabaseAdmin
+            .from("orders")
+            .select("payment_methods_snapshot")
+            .eq("id", rpcData.order_id)
+            .single(),
+          supabaseAdmin
+            .from("site_settings")
+            .select("shop_name, address, phone, email_sender_name, email_reply_to, notify_patient_order, admin_alert_emails, notify_admin_order, notify_admin_low_stock")
+            .eq("id", 1)
+            .maybeSingle(),
+        ]);
 
-        // Fetch stored payment methods snapshot from the new order.
-        const { data: orderRow } = await supabaseAdmin
-          .from("orders")
-          .select("payment_methods_snapshot")
-          .eq("id", rpcData.order_id)
-          .single();
-
-        // Fetch clinic settings for email branding (order emails use shop name).
-        const { data: settingsRow } = await supabaseAdmin
-          .from("site_settings")
-          .select("shop_name, address, phone")
-          .eq("id", 1)
-          .single();
+        const emailItems  = emailItemsResult.data;
+        const orderRow    = orderRowResult.data;
+        const settingsRow = settingsResult.data;
 
         const orderBrand = settingsRow
           ? { name: settingsRow.shop_name || "Laxmi Narayan Ayurveda Pharma", address: settingsRow.address, phone: settingsRow.phone }
           : undefined;
+
+        const orderNotif = settingsRow
+          ? {
+              email_sender_name:    settingsRow.email_sender_name    ?? undefined,
+              email_reply_to:       settingsRow.email_reply_to       ?? undefined,
+              notify_patient_order: settingsRow.notify_patient_order ?? true,
+              admin_alert_emails:   settingsRow.admin_alert_emails   ?? undefined,
+              notify_admin_order:   settingsRow.notify_admin_order   ?? true,
+              notify_admin_low_stock: settingsRow.notify_admin_low_stock ?? true,
+            }
+          : undefined;
+
+        // Low-stock check: query current stock status of ordered products.
+        type LowStockRow = { name: string; stock_status: "low_stock" | "out_of_stock"; stock_quantity: number };
+        let lowStockItems: LowStockRow[] = [];
+        if (orderNotif?.notify_admin_low_stock && emailItems?.length) {
+          const productIds = emailItems.map((i: { product_id: string }) => i.product_id).filter(Boolean);
+          if (productIds.length > 0) {
+            const { data: stockRows } = await supabaseAdmin
+              .from("products")
+              .select("name, stock_status, stock_quantity")
+              .in("id", productIds)
+              .in("stock_status", ["low_stock", "out_of_stock"]);
+            if (stockRows) {
+              lowStockItems = stockRows as LowStockRow[];
+            }
+          }
+        }
 
         const emailResult = await sendOrderEmails({
           receiptToken:            rpcData.receipt_token,
@@ -254,6 +282,7 @@ export async function POST(request: NextRequest) {
           total:                   Number(rpcData.total),
           hasConsultationItems:    rpcData.has_consultation_items,
           paymentMethodsSnapshot:  orderRow?.payment_methods_snapshot ?? null,
+          lowStockItems:           lowStockItems.length > 0 ? lowStockItems : undefined,
           items: (emailItems ?? []).map((oi: {
             product_name_snapshot: string;
             quantity: number;
@@ -268,7 +297,7 @@ export async function POST(request: NextRequest) {
             requires_consultation_snapshot:  oi.requires_consultation_snapshot,
           })),
           createdAt: new Date().toISOString(),
-        }, orderBrand);
+        }, orderBrand, orderNotif);
 
         emailSent      = emailResult.customerEmailSent;
         adminEmailSent = emailResult.adminEmailSent;

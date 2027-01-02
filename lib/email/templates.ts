@@ -134,6 +134,12 @@ function layoutWrap(content: string, brand?: EmailBrand): string {
 /*  Shop Order — Customer                                              */
 /* ------------------------------------------------------------------ */
 
+export interface LowStockItem {
+  name: string;
+  stock_status: "low_stock" | "out_of_stock";
+  stock_quantity: number;
+}
+
 export interface OrderEmailData {
   receiptToken: string;
   orderNumber: string;
@@ -157,6 +163,8 @@ export interface OrderEmailData {
     requires_consultation_snapshot: boolean;
   }>;
   createdAt: string;
+  /** Items that are now low-stock or out-of-stock after this order was reserved. */
+  lowStockItems?: LowStockItem[];
 }
 
 export function orderCustomerHtml(d: OrderEmailData, brand?: EmailBrand): string {
@@ -293,6 +301,8 @@ export interface BookingEmailData {
   paymentPreference: string | null;
   paymentMethodsSnapshot: PaymentMethodSnapshot[] | null;
   createdAt: string;
+  /** True when this booking was made within the last-minute (<10 min) window and forced to phone mode. */
+  isLateModePhone?: boolean;
 }
 
 function modeLabel(m: string | null): string {
@@ -489,5 +499,57 @@ export function specialistAdminText(d: SpecialistBookingEmailData): string {
   text += `Date: ${d.appointmentDateBs} (${formatDate(d.appointmentDateAd)})\n`;
   text += `Time: ${formatTime(d.appointmentTime)}\n`;
   text += `\nAdmin: ${SITE_URL}/admin/specialist-bookings\n`;
+  return text;
+}
+
+/* ------------------------------------------------------------------ */
+/*  Low-Stock Alert — Admin                                            */
+/* ------------------------------------------------------------------ */
+
+export interface LowStockAlertData {
+  items: LowStockItem[];
+  orderNumber: string;
+}
+
+export function lowStockAlertHtml(d: LowStockAlertData, brand?: EmailBrand): string {
+  let rows = "";
+  for (const item of d.items) {
+    const statusLabel = item.stock_status === "out_of_stock" ? "Out of Stock" : "Low Stock";
+    const statusColor = item.stock_status === "out_of_stock" ? "#dc2626" : "#d97706";
+    rows += `<tr>
+      <td style="padding:8px 12px;border-bottom:1px solid #e2e8f0;font-size:14px;color:#1e293b;">${esc(item.name)}</td>
+      <td style="padding:8px 12px;border-bottom:1px solid #e2e8f0;font-size:14px;text-align:center;color:#334155;">${item.stock_quantity}</td>
+      <td style="padding:8px 12px;border-bottom:1px solid #e2e8f0;font-size:13px;font-weight:bold;color:${statusColor};">${statusLabel}</td>
+    </tr>`;
+  }
+
+  const content = `
+    <h2 style="margin:0 0 4px;color:#1e293b;font-size:20px;">⚠ Low Stock Alert</h2>
+    <p style="margin:0 0 16px;color:#64748b;font-size:14px;">
+      The following product(s) have reached a low or out-of-stock level after order <strong>${esc(d.orderNumber)}</strong> was placed.
+    </p>
+    <table style="width:100%;border-collapse:collapse;border:1px solid #e2e8f0;border-radius:8px;overflow:hidden;">
+      <thead>
+        <tr style="background:#f8fafc;">
+          <th style="padding:10px 12px;text-align:left;font-size:13px;color:#64748b;font-weight:600;border-bottom:1px solid #e2e8f0;">Product</th>
+          <th style="padding:10px 12px;text-align:center;font-size:13px;color:#64748b;font-weight:600;border-bottom:1px solid #e2e8f0;">Qty Left</th>
+          <th style="padding:10px 12px;text-align:left;font-size:13px;color:#64748b;font-weight:600;border-bottom:1px solid #e2e8f0;">Status</th>
+        </tr>
+      </thead>
+      <tbody>${rows}</tbody>
+    </table>
+    ${adminLink("/admin/shop", "Manage Stock in Admin Panel")}
+  `;
+  return layoutWrap(content, brand);
+}
+
+export function lowStockAlertText(d: LowStockAlertData): string {
+  let text = `⚠ Low Stock Alert — Order ${d.orderNumber}\n\n`;
+  text += `The following products need restocking:\n\n`;
+  for (const item of d.items) {
+    const label = item.stock_status === "out_of_stock" ? "OUT OF STOCK" : "LOW STOCK";
+    text += `- ${item.name}: ${item.stock_quantity} remaining (${label})\n`;
+  }
+  text += `\nManage stock: ${SITE_URL}/admin/shop\n`;
   return text;
 }
